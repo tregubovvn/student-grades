@@ -1,10 +1,10 @@
-import { supabase } from './supabase.js?v=2026123006';
-import { requireTeacher, logout } from './auth.js?v=2026123006';
+import { supabase } from './supabase.js?v=2026123007';
+import { requireTeacher, logout } from './auth.js?v=2026123007';
 import {
   esc, toast, showError, openModal, confirmAction,
   formatDateRu, todayISO, copyText, gradeClass,
   openGradePicker,
-} from './ui.js?v=2026123006';
+} from './ui.js?v=2026123007';
 
 const MOBILE_BP = '(max-width: 899px)';
 const LS_DISC = 'sg_teacher_discipline';
@@ -491,8 +491,9 @@ function renderMobileActivityTab() {
     <div class="m-card m-activity-search">
       <div class="m-card-title">Активность по коду</div>
       <div class="m-activity-form">
-        <input class="input input-code" data-m-activity-code maxlength="3" inputmode="numeric"
-               autocomplete="off" placeholder="000" value="${esc(code)}" aria-label="Код активности">
+        <input class="input" type="text" data-m-activity-code
+               autocomplete="off" autocapitalize="off" spellcheck="false"
+               placeholder="Введите код активности" value="${esc(code)}" aria-label="Код активности">
         <button class="btn btn-primary" data-action="open-activity-by-code">Открыть</button>
       </div>
     </div>
@@ -592,11 +593,12 @@ async function onGradeChipTap(chip) {
 
 async function openActivityByCode() {
   const input = app.querySelector('[data-m-activity-code]');
-  const code = String(input ? input.value : '').replace(/\D/g, '').slice(0, 3);
-  if (code.length !== 3) {
-    toast('Введите 3-значный код активности', 'error');
+  const raw = String(input ? input.value : '').trim();
+  if (!/^\d{3}$/.test(raw)) {
+    toast('Введите 3-значный код активности (только цифры)', 'error');
     return;
   }
+  const code = raw;
 
   state.activityCode = code;
 
@@ -651,13 +653,6 @@ async function onAppChange(e) {
 }
 
 function onAppInput(e) {
-  const codeInput = e.target.closest('[data-m-activity-code]');
-  if (codeInput) {
-    const cleaned = codeInput.value.replace(/\D/g, '').slice(0, 3);
-    if (cleaned !== codeInput.value) codeInput.value = cleaned;
-    return;
-  }
-
   const input = e.target.closest('[data-m-student-search]');
   if (!input) return;
   state.mobileSearch = input.value;

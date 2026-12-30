@@ -1156,7 +1156,7 @@ textarea.input { resize: vertical; }
 
   /* Вкладка «Активность» */
   .m-activity-form { display: flex; gap: 6px; align-items: center; }
-  .m-activity-form .input { flex: 1; min-width: 0; text-align: center; letter-spacing: 3px; font-weight: 800; }
+  .m-activity-form .input { flex: 1; min-width: 0; }
   .m-grid-head.m-activity-head { grid-template-columns: minmax(0, 1fr) 40px; }
   .m-card.m-activity-row {
     display: grid;
