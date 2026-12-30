@@ -761,6 +761,8 @@ textarea.input { resize: vertical; }
   flex-wrap: wrap;
   margin-bottom: 4px;
 }
+.lesson-card-date { font-weight: 800; }
+.lesson-card-topic { font-weight: 700; font-size: 14px; color: var(--text); }
 .att-label { font-size: 12px; padding: 2px 8px; border-radius: 999px; }
 .att-label.ok { background: var(--ok-soft); color: var(--ok); }
 .att-label.bad { background: var(--danger-soft); color: var(--danger); }

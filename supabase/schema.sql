@@ -31,8 +31,7 @@ create table students (
   discipline_id uuid not null references disciplines(id) on delete cascade,
   full_name text not null,
   gradebook_no text not null check (length(trim(gradebook_no)) > 0),
-  access_code text not null unique
-    default upper(substr(md5(random()::text || clock_timestamp()::text), 1, 8)),
+  access_code text not null unique,  -- 3-символьный код входа (генерируется триггером)
   position int not null default 0,
   created_at timestamptz not null default now()
 );
@@ -207,6 +206,7 @@ returns text
 language plpgsql security definer set search_path = public as $$
 declare
   st students;
+  alphabet constant text := '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
   new_code text;
 begin
   select * into st from students where id = p_student_id;
@@ -214,7 +214,13 @@ begin
     raise exception 'Нет доступа';
   end if;
 
-  new_code := upper(substr(md5(random()::text || clock_timestamp()::text), 1, 8));
+  loop
+    new_code :=
+      substr(alphabet, (floor(random() * length(alphabet)) + 1)::int, 1) ||
+      substr(alphabet, (floor(random() * length(alphabet)) + 1)::int, 1) ||
+      substr(alphabet, (floor(random() * length(alphabet)) + 1)::int, 1);
+    exit when not exists (select 1 from students where access_code = new_code and id <> st.id);
+  end loop;
 
   update students set access_code = new_code where id = st.id;
 
@@ -228,6 +234,31 @@ $$;
 -- ------------------------------------------------------------
 -- 4. Триггеры
 -- ------------------------------------------------------------
+
+-- Уникальный 3-символьный код входа студента (генерируется при добавлении студента).
+create or replace function students_assign_code() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  alphabet constant text := '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  candidate text;
+begin
+  if new.access_code is null or new.access_code = '' then
+    loop
+      candidate :=
+        substr(alphabet, (floor(random() * length(alphabet)) + 1)::int, 1) ||
+        substr(alphabet, (floor(random() * length(alphabet)) + 1)::int, 1) ||
+        substr(alphabet, (floor(random() * length(alphabet)) + 1)::int, 1);
+      exit when not exists (select 1 from students where access_code = candidate);
+    end loop;
+    new.access_code := candidate;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger students_assign_code
+before insert on students
+for each row execute function students_assign_code();
 
 -- Уникальный 3-значный код активности (генерируется при создании задания).
 create or replace function tasks_assign_code() returns trigger

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <title>Оценки студентов — вход</title>
-  <link rel="stylesheet" href="css/styles.css?v=2026123011">
+  <link rel="stylesheet" href="css/styles.css?v=2026123012">
 </head>
 <body class="auth-body">
   <main class="auth-wrap">
@@ -56,7 +56,7 @@
         <form id="student-form" class="form" novalidate>
           <label class="field">
             <span>Персональный код дисциплины</span>
-            <input class="input input-code" name="code" placeholder="Например: 7F3A9C2B" autocomplete="off" autocapitalize="characters" required>
+            <input class="input input-code" name="code" placeholder="Например: 7K3" autocomplete="off" autocapitalize="characters" required>
           </label>
           <p class="muted small">Код выдаёт преподаватель. Один код — одна дисциплина.</p>
           <button type="submit" class="btn btn-primary btn-block">Войти в кабинет</button>
@@ -68,11 +68,11 @@
   </main>
 
   <script type="module">
-    import { isConfigured } from './js/supabase.js?v=2026123011';
+    import { isConfigured } from './js/supabase.js?v=2026123012';
     import {
       teacherLogin, teacherRegister, studentLoginByCode,
       getSession, isTeacherUser,
-    } from './js/auth.js?v=2026123011';
+    } from './js/auth.js?v=2026123012';
 
     const $ = (sel) => document.querySelector(sel);
     const $$ = (sel) => Array.from(document.querySelectorAll(sel));

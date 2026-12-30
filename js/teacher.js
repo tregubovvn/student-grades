@@ -1,10 +1,10 @@
-import { supabase } from './supabase.js?v=2026123011';
-import { requireTeacher, logout } from './auth.js?v=2026123011';
+import { supabase } from './supabase.js?v=2026123012';
+import { requireTeacher, logout } from './auth.js?v=2026123012';
 import {
   esc, toast, showError, openModal, confirmAction,
   formatDateRu, todayISO, copyText, gradeClass,
   openGradePicker,
-} from './ui.js?v=2026123011';
+} from './ui.js?v=2026123012';
 
 const MOBILE_BP = '(max-width: 899px)';
 const LS_DISC = 'sg_teacher_discipline';

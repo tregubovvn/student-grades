@@ -1,9 +1,9 @@
-import { supabase } from './supabase.js?v=2026123011';
-import { logout } from './auth.js?v=2026123011';
+import { supabase } from './supabase.js?v=2026123012';
+import { logout } from './auth.js?v=2026123012';
 import {
   esc, toast, showError, formatDateRu, gradeClass, todayISO,
   openGradePicker,
-} from './ui.js?v=2026123011';
+} from './ui.js?v=2026123012';
 
 const LS_STUDENT = 'sg_student_id';
 const k = (...parts) => parts.join(':');
@@ -237,7 +237,8 @@ function renderGrades() {
 
     return `<div class="lesson-card">
       <div class="lesson-card-head">
-        <strong>${formatDateRu(l.date)}</strong>
+        <strong class="lesson-card-date">${formatDateRu(l.date)}</strong>
+        ${l.topic ? `<span class="lesson-card-topic">${esc(l.topic)}</span>` : ''}
         ${attLabel}
       </div>
       ${rows}

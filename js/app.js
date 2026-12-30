@@ -1,10 +1,10 @@
-import { isConfigured } from './supabase.js?v=2026123011';
-import { getSession, isTeacherUser } from './auth.js?v=2026123011';
-import { initTeacherApp } from './teacher.js?v=2026123011';
-import { initStudentApp } from './student.js?v=2026123011';
-import { esc } from './ui.js?v=2026123011';
+import { isConfigured } from './supabase.js?v=2026123012';
+import { getSession, isTeacherUser } from './auth.js?v=2026123012';
+import { initTeacherApp } from './teacher.js?v=2026123012';
+import { initStudentApp } from './student.js?v=2026123012';
+import { esc } from './ui.js?v=2026123012';
 
-console.info('[Оценки студентов] build 2026123011');
+console.info('[Оценки студентов] build 2026123012');
 
 const app = document.getElementById('app');
 
