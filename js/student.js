@@ -1,9 +1,9 @@
-import { supabase } from './supabase.js?v=2026123004';
-import { logout } from './auth.js?v=2026123004';
+import { supabase } from './supabase.js?v=2026123005';
+import { logout } from './auth.js?v=2026123005';
 import {
   esc, toast, showError, formatDateRu, gradeClass,
-  openGradePicker, initLongPress,
-} from './ui.js?v=2026123004';
+  openGradePicker,
+} from './ui.js?v=2026123005';
 
 const LS_STUDENT = 'sg_student_id';
 const k = (...parts) => parts.join(':');
@@ -35,7 +35,6 @@ export async function initStudentApp(appEl) {
   });
 
   app.addEventListener('click', onClick);
-  initLongPress(app, '[data-st-grade-chip]', onStudentGradeHold);
 
   state.studentId = localStorage.getItem(LS_STUDENT);
   if (!state.studentId) {
@@ -214,27 +213,21 @@ function renderGrades() {
       const canEdit = att === 'present' && t.student_editable && !g;
 
       let control = '';
-      let note = '';
 
       if (canEdit) {
         hasEditable = true;
-        control = `<button type="button" class="grade-chip st-chip" data-st-grade-chip data-task="${t.id}" title="Удерживайте, чтобы выбрать оценку">—</button>`;
+        control = `<button type="button" class="grade-chip st-chip" data-st-grade-chip data-task="${t.id}" title="Нажмите, чтобы выбрать оценку">—</button>`;
       } else if (g) {
-        control = `<span class="grade-value ${g.source === 'student' ? 'from-student' : ''} ${gradeClass(val)}">${esc(val)}</span>`;
-        note = g.source === 'student'
-          ? '<span class="s-note">✓ вами</span>'
-          : '<span class="s-note">преподаватель</span>';
+        control = `<span class="grade-value ${gradeClass(val)}">${esc(val)}</span>`;
       } else if (att !== 'present') {
         control = '<span class="att-label bad">пропуск</span>';
-      } else if (!t.student_editable) {
-        control = '<span class="muted">—</span>';
       } else {
         control = '<span class="muted">—</span>';
       }
 
       return `<div class="s-task-row">
         <span class="s-task-title">${esc(t.title)}</span>
-        <span class="s-task-control">${control}${note}</span>
+        <span class="s-task-control">${control}</span>
       </div>`;
     }).join('') : '<div class="muted small">Активностей нет</div>';
 
@@ -249,7 +242,7 @@ function renderGrades() {
 
   return `<div class="student-page">
     <div class="student-name-line">${esc(student.full_name)} · № ${esc(student.gradebook_no)}</div>
-    ${hasEditable ? '<div class="s-hint">Удерживайте «—», чтобы выбрать оценку из списка.</div>' : ''}
+    ${hasEditable ? '<div class="s-hint">Нажмите на «—», чтобы выбрать оценку из списка.</div>' : ''}
     ${blocks}
   </div>`;
 }
@@ -274,12 +267,16 @@ async function onClick(e) {
   if (tab) {
     state.tab = tab.dataset.tab;
     render();
+    return;
   }
+
+  const gradeChip = e.target.closest('[data-st-grade-chip]');
+  if (gradeChip) await onStudentGradeTap(gradeChip);
 }
 
-async function onStudentGradeHold(chip) {
+async function onStudentGradeTap(chip) {
   const taskId = chip.dataset.task;
-  const picked = await openGradePicker({ current: '', allowClear: false });
+  const picked = await openGradePicker({ current: '' });
   if (picked === undefined) return;
   try {
     await submitGrade(taskId, picked);

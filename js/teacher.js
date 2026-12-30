@@ -1,10 +1,10 @@
-import { supabase } from './supabase.js?v=2026123004';
-import { requireTeacher, logout } from './auth.js?v=2026123004';
+import { supabase } from './supabase.js?v=2026123005';
+import { requireTeacher, logout } from './auth.js?v=2026123005';
 import {
   esc, toast, showError, openModal, confirmAction,
   formatDateRu, todayISO, copyText, gradeClass,
-  openGradePicker, initLongPress,
-} from './ui.js?v=2026123004';
+  openGradePicker,
+} from './ui.js?v=2026123005';
 
 const MOBILE_BP = '(max-width: 899px)';
 const LS_DISC = 'sg_teacher_discipline';
@@ -42,7 +42,6 @@ export async function initTeacherApp(appEl) {
   app.addEventListener('change', onAppChange);
   app.addEventListener('input', onAppInput);
   app.addEventListener('keydown', onAppKeydown);
-  initLongPress(app, '[data-grade-chip]', onGradeChipHold);
   window.addEventListener('hashchange', onRoute);
 
   let resizeTimer = null;
@@ -265,7 +264,6 @@ function renderLegend() {
     <span class="legend-item"><span class="legend-chip g-2">2</span>слабо</span>
     <span class="legend-item"><span class="legend-chip g-1">1</span>плохо</span>
     <span class="legend-item"><span class="legend-chip g-0">0</span>не выполнено</span>
-    <span class="legend-item"><span class="legend-dot"></span>внёс студент</span>
     <span class="legend-item"><span class="att-chip att-present">✓</span>присутствовал</span>
     <span class="legend-item"><span class="att-chip att-absent">П</span>пропуск</span>
   </div>`;
@@ -311,10 +309,8 @@ function renderTable() {
       for (const t of tasks) {
         const g = grades.get(k(t.id, s.id));
         const val = g ? String(g.value) : '';
-        const cls = g && g.source === 'student' ? 'from-student' : '';
         const colorCls = gradeClass(val);
-        const title = g && g.source === 'student' ? 'Внёс студент' : '';
-        html += `<td class="grade-cell ${colorCls} ${cls}" title="${title}">
+        html += `<td class="grade-cell ${colorCls}">
           <input class="grade-input" data-task="${t.id}" data-student="${s.id}"
                  inputmode="numeric" maxlength="1" value="${esc(val)}"
                  aria-label="${esc(s.full_name)} — ${esc(t.title)}">
@@ -421,7 +417,7 @@ function renderMobileDay(date, isToday = false) {
       const g = grades.get(k(t.id, s.id));
       const val = g ? String(g.value) : '';
       return `<button type="button" class="grade-chip ${gradeClass(val)}" data-grade-chip data-task="${t.id}" data-student="${s.id}"
-        title="${esc(t.title)} — удерживайте, чтобы выбрать оценку">${val || '—'}</button>`;
+        title="${esc(t.title)} — нажмите, чтобы выбрать оценку">${val || '—'}</button>`;
     }).join('');
 
     return `<div class="m-card m-grid-row" style="--task-cols:${taskCols}">
@@ -441,7 +437,7 @@ function renderMobileDay(date, isToday = false) {
         <button class="btn btn-small" data-edit-lesson="${lesson.id}" title="Изменить активности">✎</button>
       </div>
       <div class="chips">${chips}</div>
-      <div class="m-hint">Удерживайте оценку — появится список. По умолчанию пропуск (П).</div>
+      <div class="m-hint">Нажмите на оценку — выберите из списка. По умолчанию пропуск (П).</div>
     </div>
     ${gridHead}
     ${studentRows}`;
@@ -514,19 +510,25 @@ async function onAppClick(e) {
       await setAttendance(attSetBtn.dataset.lesson, attSetBtn.dataset.student, attSetBtn.dataset.attSet);
     } catch (err) { showError(err); return; }
     render();
+    return;
+  }
+
+  const gradeChip = e.target.closest('[data-grade-chip]');
+  if (gradeChip) {
+    await onGradeChipTap(gradeChip);
   }
 }
 
-async function onGradeChipHold(chip) {
+async function onGradeChipTap(chip) {
   const taskId = chip.dataset.task;
   const studentId = chip.dataset.student;
   const g = state.data.grades.get(k(taskId, studentId));
   const current = g ? String(g.value) : '';
-  const picked = await openGradePicker({ current, allowClear: true });
+  const picked = await openGradePicker({ current });
   if (picked === undefined) return;
 
   try {
-    await teacherSetGrade(taskId, studentId, picked); // '' — убрать оценку
+    await teacherSetGrade(taskId, studentId, picked);
   } catch (err) { showError(err); return; }
   render();
 }
@@ -593,7 +595,7 @@ async function handleGradeInputChange(input) {
 
   const td = input.closest('.grade-cell');
   if (td) {
-    td.classList.remove('from-student', 'g-0', 'g-1', 'g-2', 'g-3', 'g-4', 'g-5');
+    td.classList.remove('g-0', 'g-1', 'g-2', 'g-3', 'g-4', 'g-5');
     if (val !== '') td.classList.add(gradeClass(val));
   }
   input.value = val;
@@ -1246,24 +1248,15 @@ function openStudentCard(studentId) {
       const taskRows = tasks.length ? tasks.map((t) => {
         const g = grades.get(k(t.id, student.id));
         const val = g ? String(g.value) : '';
-        let status = '<span class="tag tag-none">нет оценки</span>';
-        if (g) {
-          status = g.source === 'student'
-            ? '<span class="tag tag-student">внёс студент</span>'
-            : '<span class="tag tag-teacher">оценка преподавателя</span>';
-        }
 
         const gradeControl = isMobile()
-          ? `<button type="button" class="grade-chip card-grade-chip ${gradeClass(val)}" data-card-grade-chip data-task="${t.id}" title="Удерживайте, чтобы выбрать оценку">${val || '—'}</button>`
+          ? `<button type="button" class="grade-chip card-grade-chip ${gradeClass(val)}" data-card-grade-chip data-task="${t.id}" title="Нажмите, чтобы выбрать оценку">${val || '—'}</button>`
           : `<input class="grade-input card-grade-input ${gradeClass(val)}" data-card-grade data-task="${t.id}"
                    inputmode="numeric" maxlength="1" value="${esc(val)}" aria-label="${esc(t.title)}">`;
 
         return `<div class="card-task-row">
           <span class="card-task-title">${esc(t.title)}${t.student_editable ? '' : ' <span class="muted small">(студентам нельзя)</span>'}</span>
-          <span class="card-task-controls">
-            ${gradeControl}
-            ${status}
-          </span>
+          <span class="card-task-controls">${gradeControl}</span>
         </div>`;
       }).join('') : '<div class="muted small">Активностей нет</div>';
 
@@ -1276,18 +1269,39 @@ function openStudentCard(studentId) {
       </div>`;
     }).join('') : '<div class="empty">Занятий пока нет</div>';
 
-    wrap.innerHTML = `<div class="student-card">${isMobile() ? '<div class="m-hint">Удерживайте оценку — появится список возможных оценок.</div>' : ''}${blocks}</div>`;
+    const closeBar = isMobile()
+      ? '<div class="card-close-bar"><button type="button" class="btn btn-primary btn-block" data-card-close>Закрыть</button></div>'
+      : '';
+    wrap.innerHTML = `<div class="student-card">${isMobile() ? '<div class="m-hint">Нажмите на оценку — выберите из списка.</div>' : ''}${blocks}${closeBar}</div>`;
   }
 
   wrap.addEventListener('click', async (e) => {
+    const closeBtn = e.target.closest('[data-card-close]');
+    if (closeBtn) { modal.close(); return; }
+
     const attBtn = e.target.closest('[data-card-att]');
     if (attBtn) {
-      const status = attBtn.dataset.cardAtt || null;
       try {
-        await setAttendance(attBtn.dataset.lesson, studentId, status);
+        await setAttendance(attBtn.dataset.lesson, studentId, attBtn.dataset.cardAtt);
       } catch (err) { showError(err); return; }
       renderCard();
       render();
+      return;
+    }
+
+    const gradeChip = e.target.closest('[data-card-grade-chip]');
+    if (gradeChip) {
+      const taskId = gradeChip.dataset.task;
+      const g = state.data.grades.get(k(taskId, studentId));
+      const current = g ? String(g.value) : '';
+      const picked = await openGradePicker({ current });
+      if (picked === undefined) return;
+      try {
+        await teacherSetGrade(taskId, studentId, picked);
+        await reloadDiscipline();
+        render();
+        renderCard();
+      } catch (err) { showError(err); }
     }
   });
 
@@ -1322,20 +1336,6 @@ function openStudentCard(studentId) {
       e.preventDefault();
       e.target.blur();
     }
-  });
-
-  initLongPress(wrap, '[data-card-grade-chip]', async (chip) => {
-    const taskId = chip.dataset.task;
-    const g = state.data.grades.get(k(taskId, studentId));
-    const current = g ? String(g.value) : '';
-    const picked = await openGradePicker({ current, allowClear: true });
-    if (picked === undefined) return;
-    try {
-      await teacherSetGrade(taskId, studentId, picked);
-      await reloadDiscipline();
-      render();
-      renderCard();
-    } catch (err) { showError(err); }
   });
 
   renderCard();
