@@ -1,0 +1,319 @@
+import { supabase } from './supabase.js';
+import { logout } from './auth.js';
+import { esc, toast, showError, formatDateRu } from './ui.js';
+
+const LS_STUDENT = 'sg_student_id';
+const k = (...parts) => parts.join(':');
+
+let app;
+let topbar;
+
+const state = {
+  studentId: null,
+  tab: 'grades',
+  student: null,
+  discipline: null,
+  lessons: [],
+  tasksByLesson: new Map(),
+  attendance: new Map(), // key: lessonId:studentId → status
+  grades: new Map(),     // key: taskId → grade row
+};
+
+export async function initStudentApp(appEl) {
+  app = appEl;
+  topbar = document.getElementById('topbar');
+
+  topbar.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    if (btn.dataset.action === 'switch-code' || btn.dataset.action === 'logout') {
+      onExit(btn.dataset.action);
+    }
+  });
+
+  app.addEventListener('click', onClick);
+
+  state.studentId = localStorage.getItem(LS_STUDENT);
+  if (!state.studentId) {
+    renderNoAccess('Введите код дисциплины, чтобы войти в кабинет.');
+    return;
+  }
+
+  try {
+    await loadData();
+  } catch (err) {
+    console.error(err);
+    localStorage.removeItem(LS_STUDENT);
+    renderNoAccess('Не удалось открыть кабинет: код недействителен или дисциплина в архиве. Введите код заново.');
+    return;
+  }
+
+  render();
+}
+
+async function onExit(action) {
+  if (action === 'switch-code') {
+    localStorage.removeItem(LS_STUDENT);
+    location.href = 'index.html';
+    return;
+  }
+  await logout();
+}
+
+async function loadData() {
+  const sid = state.studentId;
+
+  const { data: student, error: e1 } = await supabase
+    .from('students').select('*').eq('id', sid).maybeSingle();
+  if (e1) throw e1;
+  if (!student) throw new Error('Студент не найден');
+
+  const { data: discipline, error: e2 } = await supabase
+    .from('disciplines').select('*').eq('id', student.discipline_id).maybeSingle();
+  if (e2) throw e2;
+  if (!discipline) throw new Error('Дисциплина не найдена');
+
+  const { data: lessons, error: e3 } = await supabase
+    .from('lessons').select('*').eq('discipline_id', discipline.id)
+    .order('date').order('created_at');
+  if (e3) throw e3;
+
+  let tasks = [];
+  let attendance = [];
+  let grades = [];
+
+  if (lessons.length) {
+    const ids = lessons.map((l) => l.id);
+    const tRes = await supabase
+      .from('tasks').select('*').in('lesson_id', ids)
+      .order('position').order('created_at');
+    if (tRes.error) throw tRes.error;
+    tasks = tRes.data || [];
+
+    const aRes = await supabase.from('attendance').select('*').eq('student_id', sid);
+    if (aRes.error) throw aRes.error;
+    attendance = aRes.data || [];
+
+    const gRes = await supabase.from('grades').select('*').eq('student_id', sid);
+    if (gRes.error) throw gRes.error;
+    grades = gRes.data || [];
+  }
+
+  const tasksByLesson = new Map();
+  for (const t of tasks) {
+    if (!tasksByLesson.has(t.lesson_id)) tasksByLesson.set(t.lesson_id, []);
+    tasksByLesson.get(t.lesson_id).push(t);
+  }
+  for (const arr of tasksByLesson.values()) {
+    arr.sort((a, b) => (a.position - b.position) || String(a.created_at).localeCompare(String(b.created_at)));
+  }
+
+  state.student = student;
+  state.discipline = discipline;
+  state.lessons = lessons;
+  state.tasksByLesson = tasksByLesson;
+  state.attendance = new Map(attendance.map((a) => [k(a.lesson_id, sid), a.status]));
+  state.grades = new Map(grades.map((g) => [g.task_id, g]));
+}
+
+// ------------------------------------------------------------
+// Рендер
+// ------------------------------------------------------------
+
+function renderTopbar() {
+  const title = state.discipline ? state.discipline.title : 'Кабинет студента';
+  topbar.innerHTML = `
+    <div class="topbar-left">
+      <span class="brand">Оценки студентов</span>
+    </div>
+    <div class="topbar-right">
+      <span class="topbar-user">${esc(title)}</span>
+      <button class="btn btn-ghost btn-small" data-action="switch-code">Другой код</button>
+      <button class="btn btn-ghost btn-small" data-action="logout">Выйти</button>
+    </div>`;
+}
+
+function render() {
+  renderTopbar();
+  if (!state.discipline) return;
+
+  const tabs = `
+    <div class="tabs student-tabs">
+      <button class="tab ${state.tab === 'grades' ? 'active' : ''}" data-tab="grades">Оценки</button>
+      <button class="tab ${state.tab === 'info' ? 'active' : ''}" data-tab="info">Информация</button>
+    </div>`;
+
+  app.innerHTML = `${tabs}${state.tab === 'info' ? renderInfo() : renderGrades()}`;
+}
+
+function renderInfo() {
+  const d = state.discipline;
+  const s = state.student;
+  const url = d.materials_url || '';
+
+  return `<div class="student-page">
+    <div class="info-card">
+      <div class="info-row">
+        <span class="info-label">Дисциплина</span>
+        <span>${esc(d.title)}</span>
+      </div>
+      <div class="info-row">
+        <span class="info-label">Преподаватель</span>
+        <span>${esc(d.teacher_display_name)}</span>
+      </div>
+      <div class="info-row">
+        <span class="info-label">Папка с заданиями</span>
+        <span>${url
+          ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Материалы по дисциплине →</a>`
+          : '<span class="muted">не указана</span>'}</span>
+      </div>
+      <div class="info-row">
+        <span class="info-label">Студент</span>
+        <span>${esc(s.full_name)}</span>
+      </div>
+      <div class="info-row">
+        <span class="info-label">Номер студенческого</span>
+        <span>${esc(s.gradebook_no)}</span>
+      </div>
+      <div class="info-row info-note">
+        <span class="info-label">Примечание</span>
+        <span>${d.description ? esc(d.description) : '<span class="muted">—</span>'}</span>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderGrades() {
+  const { student, lessons, tasksByLesson, attendance, grades } = state;
+
+  if (!lessons.length) {
+    return `<div class="student-page">
+      <div class="student-name-line">${esc(student.full_name)} · № ${esc(student.gradebook_no)}</div>
+      <div class="empty">Занятий пока нет.</div>
+    </div>`;
+  }
+
+  const blocks = lessons.map((l) => {
+    const att = attendance.get(k(l.id, student.id)) || null;
+    const tasks = tasksByLesson.get(l.id) || [];
+
+    const attLabel = att === 'present'
+      ? '<span class="att-label ok">вы присутствовали</span>'
+      : att === 'absent'
+        ? '<span class="att-label bad">пропуск</span>'
+        : '<span class="att-label muted">посещение не отмечено</span>';
+
+    const rows = tasks.length ? tasks.map((t) => {
+      const g = grades.get(t.id);
+      const val = g ? String(g.value) : '';
+      const canEdit = att === 'present' && t.student_editable && (!g || g.student_submitted_at === null);
+
+      let control = '';
+      let note = '';
+
+      if (canEdit) {
+        const activeVal = g ? String(g.value) : '';
+        control = `<div class="grade-picker">${
+          [0, 1, 2, 3, 4, 5].map((v) =>
+            `<button class="gp-btn ${activeVal === String(v) ? 'active' : ''}" data-st-grade="${v}" data-task="${t.id}">${v}</button>`
+          ).join('')
+        }</div>`;
+        note = g
+          ? '<div class="grade-note open">можно изменить один раз</div>'
+          : '<div class="grade-note open">внесите оценку (один раз)</div>';
+      } else if (g) {
+        control = `<span class="grade-value ${g.source === 'student' ? 'from-student' : ''}">${esc(val)}</span>`;
+        note = g.source === 'student'
+          ? '<div class="grade-note done">✓ внесено вами</div>'
+          : '<div class="grade-note teacher">оценено преподавателем</div>';
+      } else if (att === 'absent') {
+        control = '<span class="att-label bad">пропуск</span>';
+        note = '<div class="grade-note muted">оценку может выставить преподаватель позже</div>';
+      } else if (!t.student_editable) {
+        control = '<span class="muted">—</span>';
+        note = '<div class="grade-note muted">оценивает преподаватель</div>';
+      } else {
+        control = '<span class="muted">—</span>';
+        note = '<div class="grade-note muted">ожидает отметки посещения</div>';
+      }
+
+      return `<div class="s-task-row">
+        <div class="s-task-title">${esc(t.title)}</div>
+        <div class="s-task-control">${control}</div>
+        ${note}
+      </div>`;
+    }).join('') : '<div class="muted small">Активностей нет</div>';
+
+    return `<div class="lesson-card">
+      <div class="lesson-card-head">
+        <strong>${formatDateRu(l.date)}</strong>
+        ${attLabel}
+      </div>
+      ${rows}
+    </div>`;
+  }).join('');
+
+  return `<div class="student-page">
+    <div class="student-name-line">${esc(student.full_name)} · № ${esc(student.gradebook_no)}</div>
+    ${blocks}
+  </div>`;
+}
+
+function renderNoAccess(message) {
+  topbar.innerHTML = `
+    <div class="topbar-left"><span class="brand">Оценки студентов</span></div>
+    <div class="topbar-right"><a class="btn btn-ghost btn-small" href="index.html">Войти по коду</a></div>`;
+  app.innerHTML = `<div class="student-page">
+    <div class="empty">${esc(message)}<br><br>
+      <a class="btn btn-primary" href="index.html">Ввести код</a>
+    </div>
+  </div>`;
+}
+
+// ------------------------------------------------------------
+// Действия студента
+// ------------------------------------------------------------
+
+async function onClick(e) {
+  const tab = e.target.closest('[data-tab]');
+  if (tab) {
+    state.tab = tab.dataset.tab;
+    render();
+    return;
+  }
+
+  const gradeBtn = e.target.closest('[data-st-grade]');
+  if (gradeBtn) {
+    const taskId = gradeBtn.dataset.task;
+    const value = gradeBtn.dataset.stGrade;
+    try {
+      await submitGrade(taskId, value);
+      toast('Оценка сохранена', 'ok');
+    } catch (err) {
+      showError(err);
+      // перезагрузим данные, чтобы показать актуальное состояние
+      try { await loadData(); } catch { /* ignore */ }
+      return;
+    }
+    render();
+  }
+}
+
+async function submitGrade(taskId, value) {
+  const sid = state.studentId;
+  const existing = state.grades.get(taskId);
+
+  if (existing) {
+    const { error } = await supabase.from('grades')
+      .update({ value: String(value) })
+      .eq('task_id', taskId)
+      .eq('student_id', sid);
+    if (error) throw error;
+  } else {
+    const { error } = await supabase.from('grades')
+      .insert({ task_id: taskId, student_id: sid, value: String(value) });
+    if (error) throw error;
+  }
+
+  await loadData();
+}

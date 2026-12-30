@@ -1,0 +1,135 @@
+// Общие UI-хелперы: экранирование, тосты, модальные окна, даты.
+
+export function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[ch]));
+}
+
+export function formatDateRu(iso) {
+  if (!iso) return '';
+  const [y, m, d] = String(iso).slice(0, 10).split('-');
+  return d && m && y ? `${d}.${m}.${y}` : String(iso);
+}
+
+export function todayISO() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function toast(message, type = 'info') {
+  const root = document.getElementById('toasts');
+  if (!root) return;
+  const node = document.createElement('div');
+  node.className = `toast toast-${type}`;
+  node.textContent = message;
+  root.appendChild(node);
+  setTimeout(() => {
+    node.classList.add('toast-hide');
+    setTimeout(() => node.remove(), 300);
+  }, 3500);
+}
+
+export function showError(error) {
+  const message = error && error.message ? error.message : String(error || 'Ошибка');
+  toast(message, 'error');
+}
+
+export async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Скопировано', 'ok');
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); toast('Скопировано', 'ok'); } catch { toast('Не удалось скопировать', 'error'); }
+    ta.remove();
+  }
+}
+
+export function openModal({ title = '', content = '', size = '', onClose = null } = {}) {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = '';
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+
+  const modal = document.createElement('div');
+  modal.className = `modal${size === 'wide' ? ' modal-wide' : ''}`;
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.innerHTML = `
+    <div class="modal-head">
+      <h2 class="modal-title"></h2>
+      <button type="button" class="modal-close" aria-label="Закрыть">×</button>
+    </div>
+    <div class="modal-body"></div>`;
+
+  modal.querySelector('.modal-title').textContent = title;
+  const body = modal.querySelector('.modal-body');
+  if (typeof content === 'string') body.innerHTML = content;
+  else if (content) body.appendChild(content);
+
+  backdrop.appendChild(modal);
+  root.appendChild(backdrop);
+
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  function close() {
+    document.removeEventListener('keydown', onKey);
+    root.innerHTML = '';
+    if (onClose) onClose();
+  }
+  document.addEventListener('keydown', onKey);
+  modal.querySelector('.modal-close').addEventListener('click', close);
+  backdrop.addEventListener('mousedown', (e) => { if (e.target === backdrop) close(); });
+
+  const first = body.querySelector('input:not([type="hidden"]), textarea, select, button');
+  if (first) setTimeout(() => first.focus(), 0);
+
+  return {
+    body,
+    close,
+    setTitle(text) { modal.querySelector('.modal-title').textContent = text; },
+  };
+}
+
+// Подтверждение — отдельный оверлей поверх всего (можно вызывать из открытого модального окна).
+export function confirmAction(message, { confirmText = 'Подтвердить', cancelText = 'Отмена', danger = true } = {}) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-backdrop confirm-backdrop';
+    overlay.innerHTML = `
+      <div class="modal modal-small" role="alertdialog" aria-modal="true">
+        <div class="modal-body"><p class="confirm-text"></p></div>
+        <div class="modal-actions">
+          <button type="button" class="btn" data-no></button>
+          <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-yes></button>
+        </div>
+      </div>`;
+    overlay.querySelector('.confirm-text').textContent = message;
+    overlay.querySelector('[data-no]').textContent = cancelText;
+    overlay.querySelector('[data-yes]').textContent = confirmText;
+    document.body.appendChild(overlay);
+
+    const onKey = (e) => { if (e.key === 'Escape') finish(false); };
+    function finish(value) {
+      document.removeEventListener('keydown', onKey);
+      overlay.remove();
+      resolve(value);
+    }
+    document.addEventListener('keydown', onKey);
+    overlay.querySelector('[data-yes]').onclick = () => finish(true);
+    overlay.querySelector('[data-no]').onclick = () => finish(false);
+    overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) finish(false); });
+    overlay.querySelector('[data-yes]').focus();
+  });
+}

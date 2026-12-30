@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Оценки студентов — вход</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body class="auth-body">
+  <main class="auth-wrap">
+    <header class="auth-head">
+      <h1>Оценки студентов</h1>
+      <p class="muted">Журнал оценок и посещаемости</p>
+    </header>
+
+    <div id="config-notice" class="notice notice-error" hidden>
+      Приложение не настроено: укажите Supabase Project URL и anon key в <code>js/config.js</code>.
+      Инструкция — в <code>README.md</code>.
+    </div>
+
+    <div id="existing-session" class="notice" hidden>
+      Вы уже вошли как преподаватель. <a href="app.html#/teacher">Открыть приложение →</a>
+    </div>
+
+    <section class="auth-card">
+      <div class="tabs" id="role-tabs">
+        <button type="button" class="tab active" data-role="teacher">Преподаватель</button>
+        <button type="button" class="tab" data-role="student">Студент</button>
+      </div>
+
+      <div data-panel="teacher">
+        <div class="seg seg-full" id="teacher-mode">
+          <button type="button" class="seg-btn active" data-mode="login">Вход</button>
+          <button type="button" class="seg-btn" data-mode="register">Регистрация</button>
+        </div>
+
+        <form id="teacher-form" class="form" novalidate>
+          <label class="field" data-register-only hidden>
+            <span>ФИО</span>
+            <input class="input" name="full_name" autocomplete="name" maxlength="200" placeholder="Иванов Иван Иванович">
+          </label>
+          <label class="field">
+            <span>Email</span>
+            <input class="input" name="email" type="email" required autocomplete="email" placeholder="teacher@example.com">
+          </label>
+          <label class="field">
+            <span>Пароль</span>
+            <input class="input" name="password" type="password" required minlength="6" autocomplete="current-password" placeholder="Не менее 6 символов">
+          </label>
+          <button type="submit" class="btn btn-primary btn-block" id="teacher-submit">Войти</button>
+        </form>
+      </div>
+
+      <div data-panel="student" hidden>
+        <form id="student-form" class="form" novalidate>
+          <label class="field">
+            <span>Персональный код дисциплины</span>
+            <input class="input input-code" name="code" placeholder="Например: 7F3A9C2B" autocomplete="off" autocapitalize="characters" required>
+          </label>
+          <p class="muted small">Код выдаёт преподаватель. Один код — одна дисциплина.</p>
+          <button type="submit" class="btn btn-primary btn-block">Войти в кабинет</button>
+        </form>
+      </div>
+
+      <div id="auth-message" class="auth-message" hidden></div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { isConfigured } from './js/supabase.js';
+    import {
+      teacherLogin, teacherRegister, studentLoginByCode,
+      getSession, isTeacherUser,
+    } from './js/auth.js';
+
+    const $ = (sel) => document.querySelector(sel);
+    const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+    const msgBox = $('#auth-message');
+    function setMessage(text, kind = 'error') {
+      if (!text) { msgBox.hidden = true; msgBox.textContent = ''; return; }
+      msgBox.hidden = false;
+      msgBox.textContent = text;
+      msgBox.className = `auth-message ${kind === 'ok' ? 'ok' : 'error'}`;
+    }
+
+    if (!isConfigured) $('#config-notice').hidden = false;
+
+    // Вкладки ролей
+    $$('#role-tabs .tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        $$('#role-tabs .tab').forEach((t) => t.classList.toggle('active', t === tab));
+        $$('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== tab.dataset.role; });
+        setMessage('');
+      });
+    });
+
+    // Режим преподавателя: вход / регистрация
+    let mode = 'login';
+    const fullNameField = $('#teacher-form [name="full_name"]');
+    const submitBtn = $('#teacher-submit');
+
+    function applyMode() {
+      $$('#teacher-mode .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+      $$('[data-register-only]').forEach((el) => { el.hidden = mode !== 'register'; });
+      fullNameField.required = mode === 'register';
+      submitBtn.textContent = mode === 'register' ? 'Зарегистрироваться' : 'Войти';
+      $('#teacher-form [name="password"]').autocomplete = mode === 'register' ? 'new-password' : 'current-password';
+    }
+    $$('#teacher-mode .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => { mode = btn.dataset.mode; applyMode(); setMessage(''); });
+    });
+    applyMode();
+
+    // Вход / регистрация преподавателя
+    $('#teacher-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const email = String(fd.get('email') || '').trim();
+      const password = String(fd.get('password') || '');
+      const fullName = String(fd.get('full_name') || '').trim();
+
+      if (!email || !password) { setMessage('Укажите email и пароль'); return; }
+      if (mode === 'register' && !fullName) { setMessage('Укажите ФИО'); return; }
+
+      try {
+        if (mode === 'register') {
+          const data = await teacherRegister(email, password, fullName);
+          if (data && data.session) {
+            location.href = 'app.html#/teacher';
+          } else {
+            mode = 'login';
+            applyMode();
+            setMessage('Аккаунт создан. Подтвердите email по ссылке из письма, затем войдите.', 'ok');
+          }
+        } else {
+          await teacherLogin(email, password);
+          location.href = 'app.html#/teacher';
+        }
+      } catch (err) {
+        let msg = err && err.message ? err.message : String(err);
+        if (/Invalid login credentials/i.test(msg)) msg = 'Неверный email или пароль';
+        else if (/Email not confirmed/i.test(msg)) msg = 'Email не подтверждён. Подтвердите его по ссылке из письма.';
+        else if (/already registered/i.test(msg)) msg = 'Такой email уже зарегистрирован — войдите.';
+        else if (/Password should be at least/i.test(msg)) msg = 'Пароль должен быть не короче 6 символов.';
+        setMessage(msg);
+      }
+    });
+
+    // Вход студента по коду
+    $('#student-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = String(new FormData(e.target).get('code') || '').trim();
+      if (!code) { setMessage('Введите код'); return; }
+      try {
+        const row = await studentLoginByCode(code);
+        localStorage.setItem('sg_student_id', row.student_id);
+        location.href = 'app.html#/student';
+      } catch (err) {
+        let msg = err && err.message ? err.message : String(err);
+        if (/Код не найден/i.test(msg)) msg = 'Код не найден. Проверьте код у преподавателя.';
+        setMessage(msg);
+      }
+    });
+
+    // Если уже есть сессия преподавателя — подскажем, что можно продолжить
+    (async () => {
+      if (!isConfigured) return;
+      try {
+        const session = await getSession();
+        if (session && isTeacherUser(session.user)) $('#existing-session').hidden = false;
+      } catch { /* игнорируем */ }
+    })();
+  </script>
+</body>
+</html>

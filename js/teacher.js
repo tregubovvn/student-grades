@@ -1,0 +1,1237 @@
+import { supabase } from './supabase.js';
+import { requireTeacher, logout } from './auth.js';
+import {
+  esc, toast, showError, openModal, confirmAction,
+  formatDateRu, todayISO, copyText,
+} from './ui.js';
+
+const MOBILE_BP = '(max-width: 899px)';
+const LS_DISC = 'sg_teacher_discipline';
+
+let app;
+let topbar;
+let sessionUser;
+let userName;
+
+const state = {
+  disciplines: [],
+  disciplineId: null,
+  data: null,
+};
+
+const isMobile = () => window.matchMedia(MOBILE_BP).matches;
+const k = (...parts) => parts.join(':');
+
+export async function initTeacherApp(appEl) {
+  app = appEl;
+  const session = await requireTeacher();
+  if (!session) return;
+
+  sessionUser = session.user;
+  userName = (sessionUser.user_metadata && sessionUser.user_metadata.full_name) || sessionUser.email;
+  topbar = document.getElementById('topbar');
+
+  topbar.addEventListener('click', (e) => {
+    if (e.target.closest('[data-action="logout"]')) logout();
+  });
+  app.addEventListener('click', onAppClick);
+  app.addEventListener('change', onAppChange);
+  app.addEventListener('keydown', onAppKeydown);
+  window.addEventListener('hashchange', onRoute);
+
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { render(); }, 150);
+  });
+
+  await loadDisciplines();
+  await onRoute();
+}
+
+// ------------------------------------------------------------
+// Загрузка данных
+// ------------------------------------------------------------
+
+async function loadDisciplines() {
+  const { data, error } = await supabase
+    .from('disciplines')
+    .select('*')
+    .order('archived', { ascending: true })
+    .order('created_at', { ascending: false });
+  if (error) { showError(error); return; }
+  state.disciplines = data || [];
+}
+
+function buildModel(raw) {
+  const tasksByLesson = new Map();
+  for (const t of raw.tasks) {
+    if (!tasksByLesson.has(t.lesson_id)) tasksByLesson.set(t.lesson_id, []);
+    tasksByLesson.get(t.lesson_id).push(t);
+  }
+  for (const arr of tasksByLesson.values()) {
+    arr.sort((a, b) => (a.position - b.position) || String(a.created_at).localeCompare(String(b.created_at)));
+  }
+  const attendance = new Map(raw.attendance.map((a) => [k(a.lesson_id, a.student_id), a.status]));
+  const grades = new Map(raw.grades.map((g) => [k(g.task_id, g.student_id), g]));
+  return {
+    discipline: raw.discipline,
+    students: raw.students,
+    lessons: raw.lessons,
+    tasks: raw.tasks,
+    tasksByLesson,
+    attendance,
+    grades,
+  };
+}
+
+async function fetchDiscipline(id) {
+  const { data: discipline, error: e0 } = await supabase
+    .from('disciplines').select('*').eq('id', id).maybeSingle();
+  if (e0) throw e0;
+  if (!discipline) throw new Error('Дисциплина не найдена');
+
+  const [studentsRes, lessonsRes] = await Promise.all([
+    supabase.from('students').select('*').eq('discipline_id', id).order('position').order('created_at'),
+    supabase.from('lessons').select('*').eq('discipline_id', id).order('date').order('created_at'),
+  ]);
+  if (studentsRes.error) throw studentsRes.error;
+  if (lessonsRes.error) throw lessonsRes.error;
+
+  const lessons = lessonsRes.data || [];
+  let tasks = [];
+  let attendance = [];
+  let grades = [];
+
+  if (lessons.length) {
+    const lessonIds = lessons.map((l) => l.id);
+    const tRes = await supabase
+      .from('tasks').select('*').in('lesson_id', lessonIds)
+      .order('position').order('created_at');
+    if (tRes.error) throw tRes.error;
+    tasks = tRes.data || [];
+
+    const aRes = await supabase.from('attendance').select('*').in('lesson_id', lessonIds);
+    if (aRes.error) throw aRes.error;
+    attendance = aRes.data || [];
+
+    const taskIds = tasks.map((t) => t.id);
+    if (taskIds.length) {
+      const gRes = await supabase.from('grades').select('*').in('task_id', taskIds);
+      if (gRes.error) throw gRes.error;
+      grades = gRes.data || [];
+    }
+  }
+
+  return buildModel({
+    discipline,
+    students: studentsRes.data || [],
+    lessons,
+    tasks,
+    attendance,
+    grades,
+  });
+}
+
+async function reloadDiscipline() {
+  if (!state.disciplineId) return;
+  state.data = await fetchDiscipline(state.disciplineId);
+}
+
+// ------------------------------------------------------------
+// Маршрутизация и рендер
+// ------------------------------------------------------------
+
+async function onRoute() {
+  const match = location.hash.match(/^#\/teacher\/d\/([0-9a-f-]{36})$/i);
+  const id = match ? match[1] : null;
+
+  if (!id) {
+    if (isMobile() && state.disciplines.length) {
+      const saved = localStorage.getItem(LS_DISC);
+      const target = state.disciplines.find((d) => d.id === saved && !d.archived);
+      if (target) {
+        location.hash = `#/teacher/d/${target.id}`;
+        return;
+      }
+    }
+    state.disciplineId = null;
+    state.data = null;
+    render();
+    return;
+  }
+
+  if (state.disciplineId !== id || !state.data) {
+    state.disciplineId = id;
+    localStorage.setItem(LS_DISC, id);
+    try {
+      state.data = await fetchDiscipline(id);
+    } catch (err) {
+      showError(err);
+      state.disciplineId = null;
+      state.data = null;
+      if (location.hash !== '#/teacher') location.hash = '#/teacher';
+      return;
+    }
+  }
+  render();
+}
+
+function render() {
+  renderTopbar();
+  if (!state.disciplineId || !state.data) {
+    if (isMobile()) renderMobileHome(); else renderDesktopHome();
+    return;
+  }
+  if (isMobile()) renderMobileToday(); else renderDesktopDiscipline();
+}
+
+function renderTopbar() {
+  topbar.innerHTML = `
+    <div class="topbar-left">
+      <a class="brand" href="#/teacher">Оценки студентов</a>
+    </div>
+    <div class="topbar-right">
+      <span class="topbar-user">${esc(userName)}</span>
+      <button class="btn btn-ghost btn-small" data-action="logout">Выйти</button>
+    </div>`;
+}
+
+function renderDesktopHome() {
+  const cards = state.disciplines.length
+    ? state.disciplines.map((d) => `
+      <a class="disc-card ${d.archived ? 'archived' : ''}" href="#/teacher/d/${d.id}">
+        <div class="disc-title">${esc(d.title)}${d.archived ? ' <span class="badge">архив</span>' : ''}</div>
+        <div class="muted">${esc(d.teacher_display_name)}</div>
+      </a>`).join('')
+    : '<div class="empty">Дисциплин пока нет. Создайте первую.</div>';
+
+  app.innerHTML = `
+    <div class="page-head">
+      <h1>Мои дисциплины</h1>
+      <button class="btn btn-primary" data-action="new-discipline">+ Создать дисциплину</button>
+    </div>
+    <div class="disc-grid">${cards}</div>`;
+}
+
+function renderMobileHome() {
+  const active = state.disciplines.filter((d) => !d.archived);
+  app.innerHTML = `
+    <div class="mobile-page">
+      <h1 class="mobile-title">Сегодня</h1>
+      ${active.length ? `
+        <label class="field-label" for="m-disc-select">Дисциплина</label>
+        <select id="m-disc-select" class="input" data-mobile-disc-select>
+          <option value="">— выберите дисциплину —</option>
+          ${active.map((d) => `<option value="${d.id}">${esc(d.title)}</option>`).join('')}
+        </select>` : '<div class="empty">Дисциплин пока нет.<br>Создайте дисциплину на компьютере.</div>'}
+    </div>`;
+}
+
+function renderDesktopDiscipline() {
+  const { discipline } = state.data;
+  app.innerHTML = `
+    <div class="page-head disc-head">
+      <div class="disc-head-left">
+        <a class="btn btn-ghost btn-small" href="#/teacher">← Дисциплины</a>
+        <h1>${esc(discipline.title)}${discipline.archived ? ' <span class="badge">архив</span>' : ''}</h1>
+        <div class="muted">${esc(discipline.teacher_display_name)}</div>
+      </div>
+      <div class="toolbar">
+        <button class="btn btn-primary" data-action="new-lesson">+ Занятие</button>
+        <button class="btn" data-action="open-students">Студенты</button>
+        <button class="btn" data-action="open-settings">Настройки</button>
+      </div>
+    </div>
+    <div class="hint-line">
+      «Посещ.»: клик — присутствует ✓ → пропуск П → не отмечено.
+      Оценка: введите цифру 0–5 в ячейку (Enter — следующая). Клик по ФИО — карточка студента.
+    </div>
+    ${renderTable()}`;
+}
+
+function renderTable() {
+  const { students, lessons, tasksByLesson, attendance, grades } = state.data;
+
+  if (!lessons.length) {
+    return '<div class="empty">Занятий пока нет. Нажмите «+ Занятие», чтобы добавить дату и активности.</div>';
+  }
+  if (!students.length) {
+    return '<div class="empty">В дисциплине пока нет студентов. <button class="btn btn-small" data-action="open-students">Добавить студентов</button></div>';
+  }
+
+  const headTop = lessons.map((l) => {
+    const tasks = tasksByLesson.get(l.id) || [];
+    return `<th colspan="${1 + tasks.length}" class="lesson-th">
+      <div class="lesson-th-inner">
+        <span class="lesson-date">${formatDateRu(l.date)}</span>
+        <button class="icon-btn" data-edit-lesson="${l.id}" title="Редактировать занятие">✎</button>
+      </div>
+    </th>`;
+  }).join('');
+
+  const headSub = lessons.map((l) => {
+    const tasks = tasksByLesson.get(l.id) || [];
+    const attTh = '<th class="att-th">Посещ.</th>';
+    const taskThs = tasks.map((t) =>
+      `<th class="task-th" title="${esc(t.title)}${t.student_editable ? ' — студенты могут вносить' : ' — вносит только преподаватель'}">${esc(t.title)}${t.student_editable ? ' <span class="task-flag" title="Студенты могут вносить">•</span>' : ''}</th>`
+    ).join('');
+    return attTh + taskThs;
+  }).join('');
+
+  const rows = students.map((s) => {
+    const cells = lessons.map((l) => {
+      const tasks = tasksByLesson.get(l.id) || [];
+      const att = attendance.get(k(l.id, s.id)) || '';
+      const attCls = att === 'present' ? 'att-present' : att === 'absent' ? 'att-absent' : 'att-none';
+      const attText = att === 'present' ? '✓' : att === 'absent' ? 'П' : '';
+      let html = `<td class="att-cell ${attCls}" data-att-lesson="${l.id}" data-att-student="${s.id}" title="Клик: присутствует → пропуск → не отмечено">${attText}</td>`;
+      for (const t of tasks) {
+        const g = grades.get(k(t.id, s.id));
+        const val = g ? String(g.value) : '';
+        const cls = g && g.source === 'student' ? 'from-student' : '';
+        const title = g && g.source === 'student' ? 'Внёс студент' : '';
+        html += `<td class="grade-cell ${cls}" title="${title}">
+          <input class="grade-input" data-task="${t.id}" data-student="${s.id}"
+                 inputmode="numeric" maxlength="1" value="${esc(val)}"
+                 aria-label="${esc(s.full_name)} — ${esc(t.title)}">
+        </td>`;
+      }
+      return html;
+    }).join('');
+
+    return `<tr>
+      <th class="student-th sticky-col">
+        <button class="link-btn" data-student-card="${s.id}">${esc(s.full_name)}</button>
+        <span class="muted small">№ ${esc(s.gradebook_no)}</span>
+      </th>${cells}
+    </tr>`;
+  }).join('');
+
+  return `<div class="table-wrap">
+    <table class="grade-table">
+      <thead>
+        <tr><th rowspan="2" class="sticky-col corner">Студент</th>${headTop}</tr>
+        <tr>${headSub}</tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </div>`;
+}
+
+function renderMobileToday() {
+  const { discipline, students, lessons, tasksByLesson, attendance, grades } = state.data;
+  const today = todayISO();
+  const lesson = lessons.find((l) => l.date === today) || null;
+  const tasks = lesson ? (tasksByLesson.get(lesson.id) || []) : [];
+
+  const options = state.disciplines
+    .filter((d) => !d.archived || d.id === discipline.id)
+    .map((d) => `<option value="${d.id}" ${d.id === discipline.id ? 'selected' : ''}>${esc(d.title)}${d.archived ? ' (архив)' : ''}</option>`)
+    .join('');
+
+  let contentHtml;
+
+  if (!lesson) {
+    contentHtml = `
+      <div class="m-card">
+        <div class="m-card-title">Сегодня, ${formatDateRu(today)}</div>
+        <p class="muted">Занятия на сегодня ещё нет.</p>
+        <button class="btn btn-primary btn-block" data-action="new-lesson-today">+ Добавить занятие на сегодня</button>
+      </div>`;
+  } else {
+    const chips = tasks.length
+      ? tasks.map((t) => `<span class="chip">${esc(t.title)}</span>`).join('')
+      : '<span class="muted">Активностей пока нет</span>';
+
+    const studentCards = students.length ? students.map((s) => {
+      const att = attendance.get(k(lesson.id, s.id)) || null;
+      const gradeRows = tasks.length ? tasks.map((t) => {
+        const g = grades.get(k(t.id, s.id));
+        const cur = g ? String(g.value) : '';
+        const buttons = [0, 1, 2, 3, 4, 5]
+          .map((v) => `<button class="gp-btn ${cur === String(v) ? 'active' : ''}" data-grade-btn="${v}" data-task="${t.id}" data-student="${s.id}">${v}</button>`)
+          .join('');
+        return `<div class="m-task-row">
+          <span class="m-task-title">${esc(t.title)}</span>
+          <div class="grade-picker">${buttons}</div>
+        </div>`;
+      }).join('') : '<div class="muted small">Нет активностей для оценивания.</div>';
+
+      return `<div class="m-card m-student">
+        <div class="m-student-head">
+          <button class="link-btn m-student-name" data-student-card="${s.id}">${esc(s.full_name)}</button>
+          <span class="muted small">№ ${esc(s.gradebook_no)}</span>
+        </div>
+        <div class="seg att-seg">
+          <button class="seg-btn ${att === 'present' ? 'active present' : ''}" data-att-set="present" data-lesson="${lesson.id}" data-student="${s.id}">Присутствует</button>
+          <button class="seg-btn ${att === 'absent' ? 'active absent' : ''}" data-att-set="absent" data-lesson="${lesson.id}" data-student="${s.id}">Пропуск</button>
+        </div>
+        ${gradeRows}
+      </div>`;
+    }).join('') : '<div class="empty">В дисциплине пока нет студентов (добавьте их на компьютере).</div>';
+
+    contentHtml = `
+      <div class="m-card">
+        <div class="m-card-title">Сегодня, ${formatDateRu(today)}</div>
+        <div class="chips">${chips}</div>
+        <button class="btn btn-small" data-edit-lesson="${lesson.id}">✎ Изменить активности</button>
+      </div>
+      ${studentCards}`;
+  }
+
+  app.innerHTML = `
+    <div class="mobile-page">
+      <label class="field-label" for="m-disc-select">Дисциплина</label>
+      <select id="m-disc-select" class="input" data-mobile-disc-select>${options}</select>
+      ${contentHtml}
+    </div>`;
+}
+
+// ------------------------------------------------------------
+// События
+// ------------------------------------------------------------
+
+async function onAppClick(e) {
+  const actionEl = e.target.closest('[data-action]');
+  if (actionEl) {
+    const action = actionEl.dataset.action;
+    if (action === 'new-discipline') { openDisciplineModal(); return; }
+    if (action === 'new-lesson') { openLessonModal(null); return; }
+    if (action === 'new-lesson-today') { openLessonModal(null, { date: todayISO() }); return; }
+    if (action === 'open-students') { openStudentsModal(); return; }
+    if (action === 'open-settings') { openSettingsModal(); return; }
+  }
+
+  const editLessonBtn = e.target.closest('[data-edit-lesson]');
+  if (editLessonBtn) { openLessonModal(editLessonBtn.dataset.editLesson); return; }
+
+  const cardBtn = e.target.closest('[data-student-card]');
+  if (cardBtn) { openStudentCard(cardBtn.dataset.studentCard); return; }
+
+  const attCell = e.target.closest('.att-cell');
+  if (attCell) {
+    await cycleAttendance(attCell.dataset.attLesson, attCell.dataset.attStudent);
+    return;
+  }
+
+  const attSetBtn = e.target.closest('[data-att-set]');
+  if (attSetBtn) {
+    try {
+      await setAttendance(attSetBtn.dataset.lesson, attSetBtn.dataset.student, attSetBtn.dataset.attSet);
+    } catch (err) { showError(err); return; }
+    render();
+    return;
+  }
+
+  const gradeBtn = e.target.closest('[data-grade-btn]');
+  if (gradeBtn) {
+    try {
+      await teacherSetGrade(gradeBtn.dataset.task, gradeBtn.dataset.student, gradeBtn.dataset.gradeBtn);
+    } catch (err) { showError(err); return; }
+    render();
+  }
+}
+
+async function onAppChange(e) {
+  const sel = e.target.closest('[data-mobile-disc-select]');
+  if (sel) {
+    if (sel.value) location.hash = `#/teacher/d/${sel.value}`;
+    return;
+  }
+  const input = e.target.closest('.grade-input');
+  if (input) await handleGradeInputChange(input);
+}
+
+function onAppKeydown(e) {
+  const input = e.target.closest('.grade-input');
+  if (!input) return;
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const inputs = Array.from(app.querySelectorAll('.grade-input'));
+    const idx = inputs.indexOf(input);
+    const next = inputs[idx + 1];
+    input.blur();
+    if (next) next.focus();
+  }
+}
+
+async function handleGradeInputChange(input) {
+  const taskId = input.dataset.task;
+  const studentId = input.dataset.student;
+  const key = k(taskId, studentId);
+  const prev = state.data.grades.get(key);
+  const prevVal = prev ? String(prev.value) : '';
+  const val = input.value.trim();
+
+  if (val !== '' && !/^[0-5]$/.test(val)) {
+    toast('Оценка — цифра от 0 до 5', 'error');
+    input.value = prevVal;
+    return;
+  }
+  if (val === prevVal) return;
+
+  try {
+    await teacherSetGrade(taskId, studentId, val);
+  } catch (err) {
+    showError(err);
+    input.value = prevVal;
+    return;
+  }
+
+  const td = input.closest('.grade-cell');
+  if (td) td.classList.remove('from-student');
+  input.value = val;
+}
+
+// ------------------------------------------------------------
+// Мутации (преподаватель)
+// ------------------------------------------------------------
+
+async function teacherSetGrade(taskId, studentId, value) {
+  const key = k(taskId, studentId);
+  const existing = state.data.grades.get(key);
+
+  if (value === '' || value == null) {
+    if (!existing) return;
+    const { error } = await supabase.from('grades').delete().eq('task_id', taskId).eq('student_id', studentId);
+    if (error) throw error;
+    state.data.grades.delete(key);
+    return;
+  }
+
+  const nowIso = new Date().toISOString();
+  // Ручной ввод преподавателя блокирует ячейку для студента (student_submitted_at = now).
+  const { error } = await supabase.from('grades').upsert({
+    task_id: taskId,
+    student_id: studentId,
+    value: String(value),
+    student_submitted_at: nowIso,
+  }, { onConflict: 'task_id,student_id' });
+  if (error) throw error;
+
+  state.data.grades.set(key, {
+    task_id: taskId,
+    student_id: studentId,
+    value: String(value),
+    source: 'teacher',
+    student_submitted_at: nowIso,
+  });
+}
+
+async function setAttendance(lessonId, studentId, status) {
+  const key = k(lessonId, studentId);
+  if (!status) {
+    const { error } = await supabase.from('attendance').delete()
+      .eq('lesson_id', lessonId).eq('student_id', studentId);
+    if (error) throw error;
+    state.data.attendance.delete(key);
+    return;
+  }
+  const { error } = await supabase.from('attendance').upsert({
+    lesson_id: lessonId,
+    student_id: studentId,
+    status,
+    marked_at: new Date().toISOString(),
+  }, { onConflict: 'lesson_id,student_id' });
+  if (error) throw error;
+  state.data.attendance.set(key, status);
+}
+
+async function cycleAttendance(lessonId, studentId) {
+  const key = k(lessonId, studentId);
+  const cur = state.data.attendance.get(key) || null;
+  const next = cur === null ? 'present' : cur === 'present' ? 'absent' : null;
+
+  try {
+    await setAttendance(lessonId, studentId, next);
+  } catch (err) { showError(err); return; }
+
+  const td = app.querySelector(`.att-cell[data-att-lesson="${lessonId}"][data-att-student="${studentId}"]`);
+  if (td) {
+    td.className = `att-cell ${next === 'present' ? 'att-present' : next === 'absent' ? 'att-absent' : 'att-none'}`;
+    td.textContent = next === 'present' ? '✓' : next === 'absent' ? 'П' : '';
+  }
+}
+
+async function reopenGrade(taskId, studentId) {
+  const { error } = await supabase.from('grades')
+    .update({ student_submitted_at: null })
+    .eq('task_id', taskId)
+    .eq('student_id', studentId);
+  if (error) throw error;
+}
+
+// ------------------------------------------------------------
+// Модальные окна: дисциплина, настройки, занятие
+// ------------------------------------------------------------
+
+function openDisciplineModal() {
+  const wrap = document.createElement('div');
+  const defaultName = (sessionUser.user_metadata && sessionUser.user_metadata.full_name) || '';
+  wrap.innerHTML = `
+    <form class="form">
+      <label class="field"><span>Название дисциплины *</span>
+        <input class="input" name="title" required maxlength="200"></label>
+      <label class="field"><span>ФИО преподавателя *</span>
+        <input class="input" name="teacher_display_name" required maxlength="200" value="${esc(defaultName)}"></label>
+      <label class="field"><span>Ссылка на папку с заданиями</span>
+        <input class="input" name="materials_url" type="url" placeholder="https://..."></label>
+      <label class="field"><span>Примечание</span>
+        <textarea class="input" name="description" rows="3"></textarea></label>
+      <div class="modal-actions">
+        <button type="button" class="btn" data-cancel>Отмена</button>
+        <button type="submit" class="btn btn-primary">Создать</button>
+      </div>
+    </form>`;
+
+  const modal = openModal({ title: 'Новая дисциплина', content: wrap });
+  wrap.querySelector('[data-cancel]').onclick = () => modal.close();
+
+  wrap.querySelector('form').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const title = String(fd.get('title') || '').trim();
+    const teacherName = String(fd.get('teacher_display_name') || '').trim();
+    const materialsUrl = String(fd.get('materials_url') || '').trim();
+    const description = String(fd.get('description') || '').trim();
+
+    if (!title || !teacherName) { toast('Заполните название и ФИО преподавателя', 'error'); return; }
+    if (materialsUrl && !/^https?:\/\//i.test(materialsUrl)) {
+      toast('Ссылка должна начинаться с http:// или https://', 'error');
+      return;
+    }
+
+    const { data, error } = await supabase.from('disciplines').insert({
+      teacher_id: sessionUser.id,
+      title,
+      teacher_display_name: teacherName,
+      materials_url: materialsUrl || null,
+      description: description || null,
+    }).select('id').single();
+    if (error) { showError(error); return; }
+
+    modal.close();
+    await loadDisciplines();
+    location.hash = `#/teacher/d/${data.id}`;
+  };
+}
+
+function openSettingsModal() {
+  const d = state.data.discipline;
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `
+    <form class="form">
+      <label class="field"><span>Название дисциплины *</span>
+        <input class="input" name="title" required maxlength="200" value="${esc(d.title)}"></label>
+      <label class="field"><span>ФИО преподавателя *</span>
+        <input class="input" name="teacher_display_name" required maxlength="200" value="${esc(d.teacher_display_name)}"></label>
+      <label class="field"><span>Ссылка на папку с заданиями</span>
+        <input class="input" name="materials_url" type="url" value="${esc(d.materials_url || '')}" placeholder="https://..."></label>
+      <label class="field"><span>Примечание</span>
+        <textarea class="input" name="description" rows="4">${esc(d.description || '')}</textarea></label>
+      <div class="modal-actions modal-actions-split">
+        <button type="button" class="btn ${d.archived ? 'btn-primary' : 'btn-danger-soft'}" data-archive>
+          ${d.archived ? 'Вернуть из архива' : 'В архив'}
+        </button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-cancel>Отмена</button>
+        <button type="submit" class="btn btn-primary">Сохранить</button>
+      </div>
+    </form>
+    <p class="muted small">Архивная дисциплина скрыта от студентов, вход по кодам не работает.</p>`;
+
+  const modal = openModal({ title: 'Настройки дисциплины', content: wrap });
+  wrap.querySelector('[data-cancel]').onclick = () => modal.close();
+
+  wrap.querySelector('[data-archive]').onclick = async () => {
+    const toArchive = !d.archived;
+    const ok = await confirmAction(
+      toArchive
+        ? 'Отправить дисциплину в архив? Студенты потеряют доступ, коды перестанут работать.'
+        : 'Вернуть дисциплину из архива?',
+      { confirmText: toArchive ? 'В архив' : 'Вернуть', danger: toArchive },
+    );
+    if (!ok) return;
+    try {
+      const { error } = await supabase.from('disciplines').update({ archived: toArchive }).eq('id', d.id);
+      if (error) throw error;
+      modal.close();
+      await Promise.all([loadDisciplines(), reloadDiscipline()]);
+      render();
+      toast(toArchive ? 'Дисциплина в архиве' : 'Дисциплина возвращена из архива', 'ok');
+    } catch (err) { showError(err); }
+  };
+
+  wrap.querySelector('form').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const title = String(fd.get('title') || '').trim();
+    const teacherName = String(fd.get('teacher_display_name') || '').trim();
+    const materialsUrl = String(fd.get('materials_url') || '').trim();
+    const description = String(fd.get('description') || '').trim();
+
+    if (!title || !teacherName) { toast('Заполните название и ФИО преподавателя', 'error'); return; }
+    if (materialsUrl && !/^https?:\/\//i.test(materialsUrl)) {
+      toast('Ссылка должна начинаться с http:// или https://', 'error');
+      return;
+    }
+
+    try {
+      const { error } = await supabase.from('disciplines').update({
+        title,
+        teacher_display_name: teacherName,
+        materials_url: materialsUrl || null,
+        description: description || null,
+      }).eq('id', d.id);
+      if (error) throw error;
+      modal.close();
+      await Promise.all([loadDisciplines(), reloadDiscipline()]);
+      render();
+      toast('Сохранено', 'ok');
+    } catch (err) { showError(err); }
+  };
+}
+
+function openLessonModal(lessonId = null, defaults = {}) {
+  const existingLesson = lessonId
+    ? (state.data.lessons.find((l) => l.id === lessonId) || null)
+    : null;
+  const existingTasks = existingLesson
+    ? (state.data.tasksByLesson.get(existingLesson.id) || [])
+    : [];
+  const rows = existingTasks.map((t) => ({ id: t.id, title: t.title }));
+  if (!existingLesson && !rows.length) rows.push({ title: '' });
+
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `
+    <form class="form">
+      <div class="form-row">
+        <label class="field"><span>Дата *</span>
+          <input class="input" type="date" name="date" required
+                 value="${esc(existingLesson ? existingLesson.date : (defaults.date || todayISO()))}"></label>
+        <label class="field field-grow"><span>Тема (необязательно)</span>
+          <input class="input" name="topic" maxlength="300"
+                 value="${esc(existingLesson && existingLesson.topic ? existingLesson.topic : '')}"></label>
+      </div>
+      <div class="field">
+        <span>Активности (задания), которые оцениваются на занятии</span>
+        <div class="task-rows" data-task-rows></div>
+        <button type="button" class="btn btn-small" data-add-task>+ Добавить активность</button>
+        <p class="muted small">Новые активности открыты для ввода студентами (присутствующим, однократно).</p>
+      </div>
+      <div class="modal-actions modal-actions-split">
+        ${existingLesson ? '<button type="button" class="btn btn-danger-soft" data-delete-lesson>Удалить занятие</button>' : ''}
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-cancel>Отмена</button>
+        <button type="submit" class="btn btn-primary">Сохранить</button>
+      </div>
+    </form>`;
+
+  const rowsBox = wrap.querySelector('[data-task-rows]');
+
+  function renderRows() {
+    rowsBox.innerHTML = rows.map((r, i) => `
+      <div class="task-row">
+        <input class="input" data-task-idx="${i}" placeholder="Например: ДЗ, Тест, Опрос"
+               value="${esc(r.title)}" maxlength="120">
+        <button type="button" class="icon-btn" data-remove-task="${i}" title="Удалить активность">×</button>
+      </div>`).join('');
+
+    rowsBox.querySelectorAll('[data-task-idx]').forEach((inp) => {
+      inp.oninput = () => { rows[Number(inp.dataset.taskIdx)].title = inp.value; };
+    });
+    rowsBox.querySelectorAll('[data-remove-task]').forEach((btn) => {
+      btn.onclick = () => { rows.splice(Number(btn.dataset.removeTask), 1); renderRows(); };
+    });
+  }
+  renderRows();
+
+  wrap.querySelector('[data-add-task]').onclick = () => {
+    rows.push({ title: '' });
+    renderRows();
+    const inputs = rowsBox.querySelectorAll('[data-task-idx]');
+    if (inputs.length) inputs[inputs.length - 1].focus();
+  };
+
+  const modal = openModal({
+    title: existingLesson ? 'Редактировать занятие' : 'Новое занятие',
+    content: wrap,
+  });
+  wrap.querySelector('[data-cancel]').onclick = () => modal.close();
+
+  wrap.querySelector('form').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const date = String(fd.get('date') || '').trim();
+    const topic = String(fd.get('topic') || '').trim();
+    if (!date) { toast('Укажите дату', 'error'); return; }
+
+    const cleanRows = rows
+      .map((r) => ({ id: r.id, title: String(r.title || '').trim() }))
+      .filter((r) => r.title);
+
+    try {
+      if (!existingLesson) {
+        const { data: lesson, error } = await supabase.from('lessons').insert({
+          discipline_id: state.disciplineId,
+          date,
+          topic: topic || null,
+        }).select('id').single();
+        if (error) throw error;
+
+        if (cleanRows.length) {
+          const { error: tErr } = await supabase.from('tasks').insert(
+            cleanRows.map((r, i) => ({ lesson_id: lesson.id, title: r.title, position: i })),
+          );
+          if (tErr) throw tErr;
+        }
+      } else {
+        const { error } = await supabase.from('lessons').update({
+          date,
+          topic: topic || null,
+        }).eq('id', existingLesson.id);
+        if (error) throw error;
+
+        const keepIds = new Set(cleanRows.filter((r) => r.id).map((r) => r.id));
+        const removedIds = existingTasks.filter((t) => !keepIds.has(t.id)).map((t) => t.id);
+        if (removedIds.length) {
+          const { error: dErr } = await supabase.from('tasks').delete().in('id', removedIds);
+          if (dErr) throw dErr;
+        }
+        for (let i = 0; i < cleanRows.length; i++) {
+          const r = cleanRows[i];
+          if (r.id) {
+            const { error: uErr } = await supabase.from('tasks')
+              .update({ title: r.title, position: i }).eq('id', r.id);
+            if (uErr) throw uErr;
+          } else {
+            const { error: iErr } = await supabase.from('tasks')
+              .insert({ lesson_id: existingLesson.id, title: r.title, position: i });
+            if (iErr) throw iErr;
+          }
+        }
+      }
+
+      modal.close();
+      await reloadDiscipline();
+      render();
+      toast('Занятие сохранено', 'ok');
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  if (existingLesson) {
+    wrap.querySelector('[data-delete-lesson]').onclick = async () => {
+      const taskIds = new Set(existingTasks.map((t) => t.id));
+      const hasGrades = Array.from(state.data.grades.keys())
+        .some((key) => taskIds.has(key.split(':')[0]));
+
+      const ok = await confirmAction(
+        hasGrades
+          ? 'В занятии есть оценки. Удалить занятие вместе с активностями и оценками?'
+          : 'Удалить занятие и его активности?',
+        { confirmText: 'Удалить', danger: true },
+      );
+      if (!ok) return;
+
+      try {
+        const { error } = await supabase.from('lessons').delete().eq('id', existingLesson.id);
+        if (error) throw error;
+        modal.close();
+        await reloadDiscipline();
+        render();
+        toast('Занятие удалено', 'ok');
+      } catch (err) { showError(err); }
+    };
+  }
+}
+
+// ------------------------------------------------------------
+// Студенты
+// ------------------------------------------------------------
+
+function openStudentsModal() {
+  const wrap = document.createElement('div');
+  wrap.className = 'students-modal';
+
+  let editingId = null;
+  let batchText = '';
+
+  const modal = openModal({ title: 'Студенты', content: wrap, size: 'wide' });
+
+  wrap.addEventListener('input', (e) => {
+    if (e.target.matches('[data-batch-input]')) {
+      batchText = e.target.value;
+      renderBatchPreview();
+    }
+  });
+
+  wrap.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-st-action]');
+    if (btn) {
+      const action = btn.dataset.stAction;
+      const id = btn.dataset.id;
+
+      if (action === 'edit') { editingId = id; renderBody(); return; }
+      if (action === 'cancel-edit') { editingId = null; renderBody(); return; }
+
+      if (action === 'save-edit') {
+        const row = wrap.querySelector('.student-edit-row');
+        const name = row.querySelector('[data-edit-name]').value.trim();
+        const gb = row.querySelector('[data-edit-gb]').value.trim();
+        if (!name || !gb) { toast('Заполните ФИО и номер студенческого', 'error'); return; }
+        try {
+          const { error } = await supabase.from('students')
+            .update({ full_name: name, gradebook_no: gb }).eq('id', id);
+          if (error) throw error;
+          editingId = null;
+          await refreshStudentsModal();
+        } catch (err) { showError(err); }
+        return;
+      }
+
+      if (action === 'copy') {
+        const st = state.data.students.find((s) => s.id === id);
+        if (st) copyText(st.access_code);
+        return;
+      }
+
+      if (action === 'regen') {
+        const st = state.data.students.find((s) => s.id === id);
+        if (!st) return;
+        const ok = await confirmAction(
+          `Перегенерировать код студента «${st.full_name}»? Старый код перестанет работать, активные сессии студента завершатся.`,
+          { confirmText: 'Перегенерировать' },
+        );
+        if (!ok) return;
+        try {
+          const { data, error } = await supabase.rpc('regenerate_student_code', { p_student_id: id });
+          if (error) throw error;
+          await refreshStudentsModal();
+          toast(`Новый код: ${data}`, 'ok');
+        } catch (err) { showError(err); }
+        return;
+      }
+
+      if (action === 'delete') {
+        const st = state.data.students.find((s) => s.id === id);
+        if (!st) return;
+        const ok = await confirmAction(
+          `Удалить студента «${st.full_name}» из дисциплины? Его оценки и посещаемость будут удалены.`,
+          { confirmText: 'Удалить' },
+        );
+        if (!ok) return;
+        try {
+          const { error } = await supabase.from('students').delete().eq('id', id);
+          if (error) throw error;
+          await refreshStudentsModal();
+        } catch (err) { showError(err); }
+        return;
+      }
+    }
+
+    const importBtn = e.target.closest('[data-batch-import]');
+    if (importBtn) {
+      const rows = JSON.parse(importBtn.dataset.rows || '[]');
+      if (!rows.length) return;
+      try {
+        const { error } = await supabase.from('students').insert(
+          rows.map((r) => ({
+            discipline_id: state.disciplineId,
+            full_name: r.full_name,
+            gradebook_no: r.gradebook_no,
+          })),
+        );
+        if (error) throw error;
+        batchText = '';
+        await refreshStudentsModal();
+        toast(`Добавлено студентов: ${rows.length}`, 'ok');
+      } catch (err) { showError(err); }
+    }
+  });
+
+  async function refreshStudentsModal() {
+    await reloadDiscipline();
+    render();
+    renderBody();
+    modal.setTitle('Студенты');
+  }
+
+  function existingGbMap() {
+    const map = new Map();
+    for (const s of state.data.students) map.set(s.gradebook_no, s.full_name);
+    return map;
+  }
+
+  function parseBatch(text) {
+    const lines = String(text || '').split(/\r?\n/);
+    const rows = [];
+    const errors = [];
+    const seen = new Map();
+    const existing = existingGbMap();
+
+    lines.forEach((raw, idx) => {
+      const line = raw.trim();
+      if (!line) return;
+      const lineNo = idx + 1;
+      const sep = line.indexOf(';');
+      if (sep === -1) {
+        errors.push(`Строка ${lineNo}: ожидается «ФИО; номер студенческого»`);
+        return;
+      }
+      const full_name = line.slice(0, sep).trim();
+      const gradebook_no = line.slice(sep + 1).trim();
+      if (!full_name || !gradebook_no) {
+        errors.push(`Строка ${lineNo}: не заполнены ФИО или номер студенческого`);
+        return;
+      }
+      if (seen.has(gradebook_no)) {
+        errors.push(`Строка ${lineNo}: дубль номера ${gradebook_no} (строка ${seen.get(gradebook_no)})`);
+        return;
+      }
+      if (existing.has(gradebook_no)) {
+        errors.push(`Строка ${lineNo}: номер ${gradebook_no} уже есть у «${existing.get(gradebook_no)}»`);
+        return;
+      }
+      seen.set(gradebook_no, lineNo);
+      rows.push({ full_name, gradebook_no });
+    });
+
+    return { rows, errors };
+  }
+
+  function renderBatchPreview() {
+    const ta = wrap.querySelector('[data-batch-input]');
+    const box = wrap.querySelector('[data-batch-preview]');
+    const importBtn = wrap.querySelector('[data-batch-import]');
+    if (!ta || !box || !importBtn) return;
+
+    if (!ta.value.trim()) {
+      box.innerHTML = '';
+      importBtn.disabled = true;
+      importBtn.textContent = 'Импортировать';
+      importBtn.dataset.rows = '[]';
+      return;
+    }
+
+    const { rows, errors } = parseBatch(ta.value);
+    box.innerHTML = `
+      ${rows.length ? `<div class="batch-ok">Готово к импорту: ${rows.length}</div>
+        <ul class="batch-list">
+          ${rows.slice(0, 50).map((r) => `<li>${esc(r.full_name)} — № ${esc(r.gradebook_no)}</li>`).join('')}
+          ${rows.length > 50 ? '<li>…</li>' : ''}
+        </ul>` : ''}
+      ${errors.length ? `<div class="batch-err">${errors.map((x) => `<div>${esc(x)}</div>`).join('')}</div>` : ''}`;
+
+    importBtn.disabled = errors.length > 0 || rows.length === 0;
+    importBtn.textContent = rows.length ? `Импортировать (${rows.length})` : 'Импортировать';
+    importBtn.dataset.rows = JSON.stringify(rows);
+  }
+
+  function renderBody() {
+    const students = state.data.students;
+
+    const listHtml = students.length ? `
+      <div class="tbl-scroll">
+        <table class="simple-table">
+          <thead><tr><th>ФИО</th><th>№ студ.</th><th>Код входа</th><th></th></tr></thead>
+          <tbody>
+            ${students.map((s) => (editingId === s.id ? `
+              <tr class="student-edit-row">
+                <td><input class="input" data-edit-name value="${esc(s.full_name)}"></td>
+                <td><input class="input input-short" data-edit-gb value="${esc(s.gradebook_no)}"></td>
+                <td><code class="code">${esc(s.access_code)}</code></td>
+                <td class="nowrap">
+                  <button class="btn btn-small btn-primary" data-st-action="save-edit" data-id="${s.id}">Сохранить</button>
+                  <button class="btn btn-small" data-st-action="cancel-edit">Отмена</button>
+                </td>
+              </tr>` : `
+              <tr>
+                <td>${esc(s.full_name)}</td>
+                <td>${esc(s.gradebook_no)}</td>
+                <td><code class="code">${esc(s.access_code)}</code></td>
+                <td class="nowrap">
+                  <button class="btn btn-small" data-st-action="copy" data-id="${s.id}" title="Скопировать код">Копировать</button>
+                  <button class="btn btn-small" data-st-action="regen" data-id="${s.id}" title="Перегенерировать код">↻</button>
+                  <button class="btn btn-small" data-st-action="edit" data-id="${s.id}">Изменить</button>
+                  <button class="btn btn-small btn-danger-soft" data-st-action="delete" data-id="${s.id}">Удалить</button>
+                </td>
+              </tr>`)).join('')}
+          </tbody>
+        </table>
+      </div>` : '<div class="empty">Студентов пока нет.</div>';
+
+    wrap.innerHTML = `
+      ${listHtml}
+      <div class="students-add-grid">
+        <form class="form" data-add-form>
+          <h3>Добавить студента</h3>
+          <label class="field"><span>ФИО *</span><input class="input" name="full_name" required></label>
+          <label class="field"><span>Номер студенческого (зачётки) *</span><input class="input" name="gradebook_no" required></label>
+          <button type="submit" class="btn btn-primary">Добавить</button>
+        </form>
+        <form class="form" data-batch-form>
+          <h3>Добавить списком</h3>
+          <label class="field"><span>Одна строка — один студент: «ФИО; номер студенческого»</span>
+            <textarea class="input" rows="5" data-batch-input placeholder="Иванов Иван Иванович; 12345&#10;Петров Пётр Петрович; 12346"></textarea></label>
+          <div data-batch-preview class="batch-preview"></div>
+          <button type="button" class="btn btn-primary" data-batch-import disabled>Импортировать</button>
+        </form>
+      </div>`;
+
+    const addForm = wrap.querySelector('[data-add-form]');
+    addForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(addForm);
+      const full_name = String(fd.get('full_name') || '').trim();
+      const gradebook_no = String(fd.get('gradebook_no') || '').trim();
+      if (!full_name || !gradebook_no) { toast('Заполните все поля', 'error'); return; }
+      try {
+        const { error } = await supabase.from('students').insert({
+          discipline_id: state.disciplineId,
+          full_name,
+          gradebook_no,
+        });
+        if (error) throw error;
+        await refreshStudentsModal();
+        toast('Студент добавлен', 'ok');
+      } catch (err) { showError(err); }
+    };
+
+    if (batchText) {
+      const ta = wrap.querySelector('[data-batch-input]');
+      ta.value = batchText;
+    }
+    renderBatchPreview();
+  }
+
+  renderBody();
+}
+
+// ------------------------------------------------------------
+// Карточка студента
+// ------------------------------------------------------------
+
+function openStudentCard(studentId) {
+  const wrap = document.createElement('div');
+  const modal = openModal({ title: 'Оценки студента', content: wrap });
+
+  function renderCard() {
+    const { students, lessons, tasksByLesson, attendance, grades } = state.data;
+    const student = students.find((s) => s.id === studentId);
+    if (!student) {
+      wrap.innerHTML = '<div class="empty">Студент не найден</div>';
+      return;
+    }
+    modal.setTitle(`${student.full_name} — № ${student.gradebook_no}`);
+
+    const blocks = lessons.length ? lessons.map((l) => {
+      const tasks = tasksByLesson.get(l.id) || [];
+      const att = attendance.get(k(l.id, student.id)) || null;
+
+      const attBtns = `
+        <div class="seg att-seg seg-small">
+          <button type="button" class="seg-btn ${att === 'present' ? 'active present' : ''}" data-card-att="present" data-lesson="${l.id}">✓ Присутствовал</button>
+          <button type="button" class="seg-btn ${att === 'absent' ? 'active absent' : ''}" data-card-att="absent" data-lesson="${l.id}">Пропуск</button>
+          <button type="button" class="seg-btn ${att === null ? 'active' : ''}" data-card-att="" data-lesson="${l.id}">Сбросить</button>
+        </div>`;
+
+      const taskRows = tasks.length ? tasks.map((t) => {
+        const g = grades.get(k(t.id, student.id));
+        const val = g ? String(g.value) : '';
+        let status = '<span class="tag tag-none">нет оценки</span>';
+        let reopenBtn = '';
+        if (g) {
+          if (g.student_submitted_at) {
+            status = g.source === 'student'
+              ? '<span class="tag tag-student">внёс студент</span>'
+              : '<span class="tag tag-teacher">оценка преподавателя</span>';
+            reopenBtn = `<button type="button" class="btn btn-small" data-card-reopen data-task="${t.id}">Разрешить изменить</button>`;
+          } else {
+            status = '<span class="tag tag-open">открыто студенту</span>';
+          }
+        }
+
+        return `<div class="card-task-row">
+          <span class="card-task-title">${esc(t.title)}${t.student_editable ? '' : ' <span class="muted small">(студентам нельзя)</span>'}</span>
+          <span class="card-task-controls">
+            <input class="grade-input card-grade-input" data-card-grade data-task="${t.id}"
+                   inputmode="numeric" maxlength="1" value="${esc(val)}" aria-label="${esc(t.title)}">
+            ${status}${reopenBtn}
+          </span>
+        </div>`;
+      }).join('') : '<div class="muted small">Активностей нет</div>';
+
+      return `<div class="card-lesson">
+        <div class="card-lesson-head">
+          <div class="card-lesson-date"><strong>${formatDateRu(l.date)}</strong>${l.topic ? ` <span class="muted">— ${esc(l.topic)}</span>` : ''}</div>
+          ${attBtns}
+        </div>
+        ${taskRows}
+      </div>`;
+    }).join('') : '<div class="empty">Занятий пока нет</div>';
+
+    wrap.innerHTML = `<div class="student-card">${blocks}</div>`;
+  }
+
+  wrap.addEventListener('click', async (e) => {
+    const attBtn = e.target.closest('[data-card-att]');
+    if (attBtn) {
+      const status = attBtn.dataset.cardAtt || null;
+      try {
+        await setAttendance(attBtn.dataset.lesson, studentId, status);
+      } catch (err) { showError(err); return; }
+      renderCard();
+      render();
+      return;
+    }
+
+    const reopenBtn = e.target.closest('[data-card-reopen]');
+    if (reopenBtn) {
+      try {
+        await reopenGrade(reopenBtn.dataset.task, studentId);
+        await reloadDiscipline();
+        render();
+        renderCard();
+        toast('Студент сможет один раз изменить оценку', 'ok');
+      } catch (err) { showError(err); }
+    }
+  });
+
+  wrap.addEventListener('change', async (e) => {
+    const input = e.target.closest('[data-card-grade]');
+    if (!input) return;
+    const taskId = input.dataset.task;
+    const prev = state.data.grades.get(k(taskId, studentId));
+    const prevVal = prev ? String(prev.value) : '';
+    const val = input.value.trim();
+
+    if (val !== '' && !/^[0-5]$/.test(val)) {
+      toast('Оценка — цифра от 0 до 5', 'error');
+      input.value = prevVal;
+      return;
+    }
+    if (val === prevVal) return;
+
+    try {
+      await teacherSetGrade(taskId, studentId, val);
+      await reloadDiscipline();
+      render();
+      renderCard();
+    } catch (err) {
+      showError(err);
+      input.value = prevVal;
+    }
+  });
+
+  wrap.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches('[data-card-grade]')) {
+      e.preventDefault();
+      e.target.blur();
+    }
+  });
+
+  renderCard();
+}
