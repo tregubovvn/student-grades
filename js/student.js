@@ -1,6 +1,9 @@
-import { supabase } from './supabase.js?v=2026123003';
-import { logout } from './auth.js?v=2026123003';
-import { esc, toast, showError, formatDateRu, gradeClass } from './ui.js?v=2026123003';
+import { supabase } from './supabase.js?v=2026123004';
+import { logout } from './auth.js?v=2026123004';
+import {
+  esc, toast, showError, formatDateRu, gradeClass,
+  openGradePicker, initLongPress,
+} from './ui.js?v=2026123004';
 
 const LS_STUDENT = 'sg_student_id';
 const k = (...parts) => parts.join(':');
@@ -32,6 +35,7 @@ export async function initStudentApp(appEl) {
   });
 
   app.addEventListener('click', onClick);
+  initLongPress(app, '[data-st-grade-chip]', onStudentGradeHold);
 
   state.studentId = localStorage.getItem(LS_STUDENT);
   if (!state.studentId) {
@@ -193,13 +197,15 @@ function renderGrades() {
     </div>`;
   }
 
+  let hasEditable = false;
+
   const blocks = lessons.map((l) => {
     // Посещаемость: по умолчанию — пропуск (пока преподаватель не отметил присутствие).
     const att = attendance.get(k(l.id, student.id)) === 'present' ? 'present' : 'absent';
     const tasks = tasksByLesson.get(l.id) || [];
 
     const attLabel = att === 'present'
-      ? '<span class="att-label ok">вы присутствовали</span>'
+      ? '<span class="att-label ok">вы были</span>'
       : '<span class="att-label bad">пропуск</span>';
 
     const rows = tasks.length ? tasks.map((t) => {
@@ -211,32 +217,24 @@ function renderGrades() {
       let note = '';
 
       if (canEdit) {
-        control = `<div class="grade-picker">${
-          [0, 1, 2, 3, 4, 5].map((v) =>
-            `<button class="gp-btn" data-st-grade="${v}" data-task="${t.id}">${v}</button>`
-          ).join('')
-        }</div>`;
-        note = '<div class="grade-note open">внесите оценку (один раз)</div>';
+        hasEditable = true;
+        control = `<button type="button" class="grade-chip st-chip" data-st-grade-chip data-task="${t.id}" title="Удерживайте, чтобы выбрать оценку">—</button>`;
       } else if (g) {
         control = `<span class="grade-value ${g.source === 'student' ? 'from-student' : ''} ${gradeClass(val)}">${esc(val)}</span>`;
         note = g.source === 'student'
-          ? '<div class="grade-note done">✓ внесено вами · изменить может только преподаватель</div>'
-          : '<div class="grade-note teacher">оценено преподавателем</div>';
+          ? '<span class="s-note">✓ вами</span>'
+          : '<span class="s-note">преподаватель</span>';
       } else if (att !== 'present') {
         control = '<span class="att-label bad">пропуск</span>';
-        note = '<div class="grade-note muted">оценку может выставить преподаватель позже</div>';
       } else if (!t.student_editable) {
         control = '<span class="muted">—</span>';
-        note = '<div class="grade-note muted">оценивает преподаватель</div>';
       } else {
         control = '<span class="muted">—</span>';
-        note = '<div class="grade-note muted">ожидает отметки посещения</div>';
       }
 
       return `<div class="s-task-row">
-        <div class="s-task-title">${esc(t.title)}</div>
-        <div class="s-task-control">${control}</div>
-        ${note}
+        <span class="s-task-title">${esc(t.title)}</span>
+        <span class="s-task-control">${control}${note}</span>
       </div>`;
     }).join('') : '<div class="muted small">Активностей нет</div>';
 
@@ -251,6 +249,7 @@ function renderGrades() {
 
   return `<div class="student-page">
     <div class="student-name-line">${esc(student.full_name)} · № ${esc(student.gradebook_no)}</div>
+    ${hasEditable ? '<div class="s-hint">Удерживайте «—», чтобы выбрать оценку из списка.</div>' : ''}
     ${blocks}
   </div>`;
 }
@@ -275,25 +274,23 @@ async function onClick(e) {
   if (tab) {
     state.tab = tab.dataset.tab;
     render();
+  }
+}
+
+async function onStudentGradeHold(chip) {
+  const taskId = chip.dataset.task;
+  const picked = await openGradePicker({ current: '', allowClear: false });
+  if (picked === undefined) return;
+  try {
+    await submitGrade(taskId, picked);
+    toast('Оценка сохранена', 'ok');
+  } catch (err) {
+    showError(err);
+    try { await loadData(); } catch { /* ignore */ }
+    render();
     return;
   }
-
-  const gradeBtn = e.target.closest('[data-st-grade]');
-  if (gradeBtn) {
-    const taskId = gradeBtn.dataset.task;
-    const value = gradeBtn.dataset.stGrade;
-    try {
-      await submitGrade(taskId, value);
-      toast('Оценка сохранена', 'ok');
-    } catch (err) {
-      showError(err);
-      // перезагрузим данные, чтобы показать актуальное состояние
-      try { await loadData(); } catch { /* ignore */ }
-      render();
-      return;
-    }
-    render();
-  }
+  render();
 }
 
 // Оценка студентом вносится только один раз (INSERT). Изменение — только преподавателем.

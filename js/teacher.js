@@ -1,9 +1,10 @@
-import { supabase } from './supabase.js?v=2026123003';
-import { requireTeacher, logout } from './auth.js?v=2026123003';
+import { supabase } from './supabase.js?v=2026123004';
+import { requireTeacher, logout } from './auth.js?v=2026123004';
 import {
   esc, toast, showError, openModal, confirmAction,
   formatDateRu, todayISO, copyText, gradeClass,
-} from './ui.js?v=2026123003';
+  openGradePicker, initLongPress,
+} from './ui.js?v=2026123004';
 
 const MOBILE_BP = '(max-width: 899px)';
 const LS_DISC = 'sg_teacher_discipline';
@@ -41,6 +42,7 @@ export async function initTeacherApp(appEl) {
   app.addEventListener('change', onAppChange);
   app.addEventListener('input', onAppInput);
   app.addEventListener('keydown', onAppKeydown);
+  initLongPress(app, '[data-grade-chip]', onGradeChipHold);
   window.addEventListener('hashchange', onRoute);
 
   let resizeTimer = null;
@@ -404,42 +406,45 @@ function renderMobileDay(date, isToday = false) {
     ? tasks.map((t) => `<span class="chip">${esc(t.title)}</span>`).join('')
     : '<span class="muted">Активностей пока нет</span>';
 
-  const studentCards = students.length ? students.map((s) => {
+  const taskCols = tasks.length;
+  const gridHead = taskCols ? `
+    <div class="m-grid-head" style="--task-cols:${taskCols}">
+      <span class="mg-name">Студент</span>
+      ${tasks.map((t) => `<span class="mg-task" title="${esc(t.title)}">${esc(t.title)}</span>`).join('')}
+      <span class="mg-att">Пос.</span>
+    </div>` : '';
+
+  const studentRows = students.length ? students.map((s) => {
     // Два состояния: присутствует / пропуск (по умолчанию — пропуск).
     const att = attendance.get(k(lesson.id, s.id)) === 'present' ? 'present' : 'absent';
-    const gradeRows = tasks.length ? tasks.map((t) => {
+    const gradeChips = tasks.map((t) => {
       const g = grades.get(k(t.id, s.id));
-      const cur = g ? String(g.value) : '';
-      const buttons = [0, 1, 2, 3, 4, 5]
-        .map((v) => `<button class="gp-btn ${cur === String(v) ? 'active' : ''}" data-grade-btn="${v}" data-task="${t.id}" data-student="${s.id}">${v}</button>`)
-        .join('');
-      return `<div class="m-task-row">
-        <span class="m-task-title">${esc(t.title)}</span>
-        <div class="grade-picker">${buttons}</div>
-      </div>`;
-    }).join('') : '<div class="muted small">Нет активностей для оценивания.</div>';
+      const val = g ? String(g.value) : '';
+      return `<button type="button" class="grade-chip ${gradeClass(val)}" data-grade-chip data-task="${t.id}" data-student="${s.id}"
+        title="${esc(t.title)} — удерживайте, чтобы выбрать оценку">${val || '—'}</button>`;
+    }).join('');
 
-    return `<div class="m-card m-student">
-      <div class="m-student-head">
-        <button class="link-btn m-student-name" data-student-card="${s.id}">${esc(s.full_name)}</button>
-        <div class="seg att-seg seg-att-inline">
-          <button class="seg-btn ${att === 'present' ? 'active present' : ''}" data-att-set="present" data-lesson="${lesson.id}" data-student="${s.id}" title="Присутствует">✓</button>
-          <button class="seg-btn ${att === 'absent' ? 'active absent' : ''}" data-att-set="absent" data-lesson="${lesson.id}" data-student="${s.id}" title="Пропуск (по умолчанию)">П</button>
-        </div>
+    return `<div class="m-card m-grid-row" style="--task-cols:${taskCols}">
+      <button class="link-btn mgr-name" data-student-card="${s.id}" title="${esc(s.full_name)} · № ${esc(s.gradebook_no)}">${esc(s.full_name)}</button>
+      ${gradeChips}
+      <div class="seg att-seg att-mini">
+        <button class="seg-btn ${att === 'present' ? 'active present' : ''}" data-att-set="present" data-lesson="${lesson.id}" data-student="${s.id}" title="Присутствует">✓</button>
+        <button class="seg-btn ${att === 'absent' ? 'active absent' : ''}" data-att-set="absent" data-lesson="${lesson.id}" data-student="${s.id}" title="Пропуск (по умолчанию)">П</button>
       </div>
-      <div class="m-student-sub">№ ${esc(s.gradebook_no)}</div>
-      ${gradeRows}
     </div>`;
   }).join('') : '<div class="empty">В дисциплине пока нет студентов (добавьте их на компьютере).</div>';
 
   return `
-    <div class="m-card">
-      <div class="m-card-title">${dateLabel}</div>
+    <div class="m-card m-day-head">
+      <div class="m-day-top">
+        <span class="m-card-title">${dateLabel}</span>
+        <button class="btn btn-small" data-edit-lesson="${lesson.id}" title="Изменить активности">✎</button>
+      </div>
       <div class="chips">${chips}</div>
-      <button class="btn btn-small" data-edit-lesson="${lesson.id}">✎ Активности</button>
-      <div class="m-hint">По умолчанию все — пропуск (П). Отметьте ✓ присутствующих.</div>
+      <div class="m-hint">Удерживайте оценку — появится список. По умолчанию пропуск (П).</div>
     </div>
-    ${studentCards}`;
+    ${gridHead}
+    ${studentRows}`;
 }
 
 function renderMobileStudentList() {
@@ -519,6 +524,20 @@ async function onAppClick(e) {
     } catch (err) { showError(err); return; }
     render();
   }
+}
+
+async function onGradeChipHold(chip) {
+  const taskId = chip.dataset.task;
+  const studentId = chip.dataset.student;
+  const g = state.data.grades.get(k(taskId, studentId));
+  const current = g ? String(g.value) : '';
+  const picked = await openGradePicker({ current, allowClear: true });
+  if (picked === undefined) return;
+
+  try {
+    await teacherSetGrade(taskId, studentId, picked); // '' — убрать оценку
+  } catch (err) { showError(err); return; }
+  render();
 }
 
 async function onAppChange(e) {
@@ -1243,11 +1262,15 @@ function openStudentCard(studentId) {
             : '<span class="tag tag-teacher">оценка преподавателя</span>';
         }
 
+        const gradeControl = isMobile()
+          ? `<button type="button" class="grade-chip card-grade-chip ${gradeClass(val)}" data-card-grade-chip data-task="${t.id}" title="Удерживайте, чтобы выбрать оценку">${val || '—'}</button>`
+          : `<input class="grade-input card-grade-input ${gradeClass(val)}" data-card-grade data-task="${t.id}"
+                   inputmode="numeric" maxlength="1" value="${esc(val)}" aria-label="${esc(t.title)}">`;
+
         return `<div class="card-task-row">
           <span class="card-task-title">${esc(t.title)}${t.student_editable ? '' : ' <span class="muted small">(студентам нельзя)</span>'}</span>
           <span class="card-task-controls">
-            <input class="grade-input card-grade-input ${gradeClass(val)}" data-card-grade data-task="${t.id}"
-                   inputmode="numeric" maxlength="1" value="${esc(val)}" aria-label="${esc(t.title)}">
+            ${gradeControl}
             ${status}
           </span>
         </div>`;
@@ -1262,7 +1285,7 @@ function openStudentCard(studentId) {
       </div>`;
     }).join('') : '<div class="empty">Занятий пока нет</div>';
 
-    wrap.innerHTML = `<div class="student-card">${blocks}</div>`;
+    wrap.innerHTML = `<div class="student-card">${isMobile() ? '<div class="m-hint">Удерживайте оценку — появится список возможных оценок.</div>' : ''}${blocks}</div>`;
   }
 
   wrap.addEventListener('click', async (e) => {
@@ -1308,6 +1331,20 @@ function openStudentCard(studentId) {
       e.preventDefault();
       e.target.blur();
     }
+  });
+
+  initLongPress(wrap, '[data-card-grade-chip]', async (chip) => {
+    const taskId = chip.dataset.task;
+    const g = state.data.grades.get(k(taskId, studentId));
+    const current = g ? String(g.value) : '';
+    const picked = await openGradePicker({ current, allowClear: true });
+    if (picked === undefined) return;
+    try {
+      await teacherSetGrade(taskId, studentId, picked);
+      await reloadDiscipline();
+      render();
+      renderCard();
+    } catch (err) { showError(err); }
   });
 
   renderCard();

@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=2026123003';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=2026123004';
 
 export const isConfigured =
   Boolean(SUPABASE_URL) &&

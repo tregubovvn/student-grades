@@ -16,6 +16,107 @@ export function gradeClass(value) {
   return /^[0-5]$/.test(v) ? `g-${v}` : '';
 }
 
+// Список возможных оценок (0–5, у преподавателя — ещё «Убрать оценку»).
+// Возвращает выбранное значение '0'..'5', '' (убрать) или undefined (отмена).
+const GRADE_OPTIONS = [
+  { value: '5', word: 'отлично' },
+  { value: '4', word: 'хорошо' },
+  { value: '3', word: 'удовлетворительно' },
+  { value: '2', word: 'слабо' },
+  { value: '1', word: 'плохо' },
+  { value: '0', word: 'не выполнено' },
+];
+
+export function openGradePicker({ current = '', allowClear = false, title = 'Выберите оценку' } = {}) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'picker-backdrop';
+    overlay.innerHTML = `
+      <div class="picker-sheet" role="dialog" aria-modal="true">
+        <div class="picker-title"></div>
+        <div class="picker-grid">
+          ${GRADE_OPTIONS.map((o) => `
+            <button type="button" class="picker-opt g-${o.value} ${String(current) === o.value ? 'active' : ''}" data-pick="${o.value}">
+              <span class="picker-num">${o.value}</span>
+              <span class="picker-label">${o.word}</span>
+            </button>`).join('')}
+        </div>
+        ${allowClear ? '<button type="button" class="picker-clear" data-pick="">Убрать оценку</button>' : ''}
+        <button type="button" class="picker-cancel" data-cancel>Отмена</button>
+      </div>`;
+    overlay.querySelector('.picker-title').textContent = title;
+    document.body.appendChild(overlay);
+
+    const onKey = (e) => { if (e.key === 'Escape') finish(undefined); };
+    function finish(value) {
+      document.removeEventListener('keydown', onKey);
+      overlay.remove();
+      resolve(value);
+    }
+    document.addEventListener('keydown', onKey);
+    overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) finish(undefined); });
+    overlay.querySelectorAll('[data-pick]').forEach((btn) => {
+      btn.onclick = () => finish(btn.dataset.pick);
+    });
+    overlay.querySelector('[data-cancel]').onclick = () => finish(undefined);
+  });
+}
+
+// Удержание (long-press) по элементам selector внутри root.
+// Для мыши срабатывает и короткий клик (удобно на компьютере).
+export function initLongPress(root, selector, onHold, delay = 380) {
+  let timer = null;
+  let target = null;
+  let startX = 0;
+  let startY = 0;
+  let fired = false;
+  let pointerKind = '';
+
+  function reset() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    target = null;
+  }
+
+  root.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest(selector);
+    if (!el || (e.button !== undefined && e.button !== 0)) return;
+    reset();
+    target = el;
+    startX = e.clientX;
+    startY = e.clientY;
+    pointerKind = e.pointerType || '';
+    fired = false;
+    timer = setTimeout(() => {
+      fired = true;
+      const el0 = target;
+      reset();
+      if (el0) {
+        try { if (navigator.vibrate) navigator.vibrate(12); } catch { /* ignore */ }
+        onHold(el0);
+      }
+    }, delay);
+  });
+
+  root.addEventListener('pointermove', (e) => {
+    if (!target) return;
+    if (Math.abs(e.clientX - startX) > 12 || Math.abs(e.clientY - startY) > 12) reset();
+  });
+
+  root.addEventListener('pointerup', () => {
+    const el = target;
+    const wasFired = fired;
+    const kind = pointerKind;
+    reset();
+    if (el && !wasFired && kind === 'mouse') onHold(el);
+  });
+
+  root.addEventListener('pointercancel', reset);
+
+  root.addEventListener('contextmenu', (e) => {
+    if (e.target.closest(selector)) e.preventDefault();
+  });
+}
+
 export function formatDateRu(iso) {
   if (!iso) return '';
   const [y, m, d] = String(iso).slice(0, 10).split('-');

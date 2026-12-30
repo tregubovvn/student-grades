@@ -795,6 +795,113 @@ textarea.input { resize: vertical; }
 .toast-error { background: #b91c1c; }
 .toast-hide { opacity: 0; transform: translateY(6px); }
 
+/* ---------- Компактная ячейка оценки и список выбора (long-press) ---------- */
+
+.grade-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid var(--border);
+  border-bottom-width: 4px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+.grade-chip:active { transform: translateY(2px); border-bottom-width: 2px; }
+.grade-chip:is(.g-0, .g-1, .g-2, .g-3, .g-4, .g-5) {
+  background: var(--grade-bg);
+  color: var(--grade-fg);
+  border-color: var(--grade-bg);
+}
+.card-grade-chip { width: 46px; height: 38px; font-size: 16px; }
+.st-chip { width: 40px; height: 34px; }
+
+.picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, .45);
+}
+.picker-sheet {
+  width: min(360px, 100%);
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: 20px;
+  padding: 14px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, .25);
+}
+.picker-title {
+  margin-bottom: 10px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .3px;
+  color: var(--muted);
+}
+.picker-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.picker-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 8px 4px;
+  border: 2px solid var(--border);
+  border-bottom-width: 4px;
+  border-radius: 14px;
+  background: var(--surface);
+  font: inherit;
+  cursor: pointer;
+}
+.picker-opt:active { transform: translateY(2px); border-bottom-width: 2px; }
+.picker-opt:is(.g-0, .g-1, .g-2, .g-3, .g-4, .g-5) {
+  background: var(--grade-bg);
+  border-color: var(--grade-bg);
+}
+.picker-num { font-size: 22px; font-weight: 800; color: var(--grade-fg); line-height: 1.1; }
+.picker-label { font-size: 10px; color: var(--grade-fg); opacity: .8; font-weight: 600; }
+.picker-opt.active { outline: 3px solid var(--primary); outline-offset: 1px; }
+.picker-clear {
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 9px 10px;
+  border: 2px solid #fecaca;
+  border-radius: 12px;
+  background: var(--danger-soft);
+  color: #b91c1c;
+  font: inherit;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+.picker-cancel {
+  width: 100%;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+
 /* ---------- Адаптив: мобильные интерфейсы (Duolingo-стиль) ---------- */
 
 @media (max-width: 899px) {
@@ -978,4 +1085,67 @@ textarea.input { resize: vertical; }
 
   .students-add-grid { grid-template-columns: 1fr; gap: 14px; }
   .card-grade-input { width: 52px; height: 40px; font-size: 16px; border-radius: 12px; }
+
+  /* Максимально компактный мобильный вид */
+  .app-main { padding: 8px 8px 64px; }
+  .topbar { padding: 6px 10px; }
+  .brand { font-size: 16px; }
+  .m-card { padding: 6px 8px; margin-bottom: 6px; }
+  .m-card.m-student-row { padding: 7px 10px; margin-bottom: 4px; }
+  .m-student-row-arrow { font-size: 16px; }
+  .m-search-card, .m-date-card { padding: 6px 8px; margin-bottom: 6px; }
+  .m-date-card .field-label { margin: 0 0 2px; }
+  .m-date-card .input { padding: 6px 8px; }
+
+  .m-day-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+  .m-day-top .m-card-title { margin: 0; }
+  .m-day-head .chips { margin-bottom: 2px; }
+
+  .m-grid-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(var(--task-cols, 0), 34px) auto;
+    gap: 4px;
+    align-items: center;
+    padding: 0 10px 2px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .2px;
+    color: var(--muted);
+  }
+  .m-grid-head .mg-task { text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-grid-head .mg-att { text-align: center; }
+  .m-card.m-grid-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(var(--task-cols, 0), 34px) auto;
+    gap: 4px;
+    align-items: center;
+    padding: 5px 8px;
+    margin-bottom: 4px;
+  }
+  .mgr-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 800; text-align: left; color: var(--text); }
+  .att-mini .seg-btn { padding: 3px 7px; min-width: 26px; font-size: 12px; border-radius: 8px; }
+  .att-mini { border-radius: 10px; }
+
+  .mobile-tabs, .student-tabs { padding: 4px 6px calc(4px + env(safe-area-inset-bottom)); }
+  .mobile-tabs .tab, .student-tabs .tab { padding: 8px 4px; font-size: 11px; border-radius: 12px; }
+
+  /* Карточка студента (модалка) — компактнее */
+  .card-lesson { padding: 8px 10px; }
+  .card-task-row { padding: 4px 0; gap: 6px; }
+  .card-task-controls { gap: 4px; }
+  .tag { font-size: 10px; padding: 1px 6px; }
+
+  /* Кабинет студента — компактнее */
+  .lesson-card { padding: 8px 10px; margin-bottom: 6px; }
+  .lesson-card-head { margin-bottom: 2px; gap: 6px; }
+  .s-task-row { padding: 6px 0 0; margin-top: 4px; gap: 6px; flex-wrap: nowrap; align-items: center; }
+  .s-task-title { font-size: 13px; font-weight: 700; flex: 1 1 auto; min-width: 0; }
+  .s-task-control { flex: 0 0 auto; min-width: 0; display: inline-flex; align-items: center; gap: 4px; }
+  .s-note { display: inline; font-size: 10px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  .s-hint { margin-bottom: 6px; font-size: 11px; color: var(--muted); }
+  .grade-value { font-size: 20px; padding: 1px 10px; min-width: 36px; border-radius: 10px; }
+
+  .picker-backdrop { align-items: flex-end; padding: 10px; }
+  .picker-sheet { width: 100%; padding: 12px; }
 }
