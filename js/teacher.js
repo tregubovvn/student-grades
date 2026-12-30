@@ -1,10 +1,10 @@
-import { supabase } from './supabase.js?v=2026123009';
-import { requireTeacher, logout } from './auth.js?v=2026123009';
+import { supabase } from './supabase.js?v=2026123010';
+import { requireTeacher, logout } from './auth.js?v=2026123010';
 import {
   esc, toast, showError, openModal, confirmAction,
   formatDateRu, todayISO, copyText, gradeClass,
   openGradePicker,
-} from './ui.js?v=2026123009';
+} from './ui.js?v=2026123010';
 
 const MOBILE_BP = '(max-width: 899px)';
 const LS_DISC = 'sg_teacher_discipline';
@@ -420,7 +420,7 @@ function renderMobileDay(date, isToday = false) {
         <button class="btn btn-small" data-action="new-lesson-date" data-date="${date}">+ Занятие</button>
       </div>
       <div class="m-hint">Нажмите на оценку — выберите из списка. По умолчанию пропуск (П).</div>
-      <div class="m-hint m-hint-warn">Оранжевое имя — есть непроверенные оценки студента; нажмите, чтобы зафиксировать.</div>
+      <div class="m-hint m-hint-warn">Оранжевое имя — есть непроверенные оценки студента; нажмите на имя, чтобы подтвердить их.</div>
     </div>`;
 
   if (!dayLessons.length) {
@@ -587,7 +587,7 @@ async function onAppClick(e) {
 
   const mStudentBtn = e.target.closest('[data-m-student-open]');
   if (mStudentBtn) {
-    await openStudentFromMobileRow(mStudentBtn.dataset.mStudentOpen, mStudentBtn.dataset.mLesson);
+    await confirmStudentGrades(mStudentBtn.dataset.mStudentOpen, mStudentBtn.dataset.mLesson);
     return;
   }
 
@@ -630,37 +630,39 @@ async function onGradeChipTap(chip) {
 }
 
 // Нажатие на ФИО студента на вкладках «Сегодня»/«Дата»:
-// фиксируем (проверяем) оценки, которые студент внёс самостоятельно, и открываем карточку.
-async function openStudentFromMobileRow(studentId, lessonId) {
+// подтверждаем, что все оценки студента за это занятие правильные
+// (помечаем проверенными внесённые студентом). Карточку студента не открываем.
+async function confirmStudentGrades(studentId, lessonId) {
   const tasks = state.data.tasksByLesson.get(lessonId) || [];
   const unverified = tasks.filter((t) => {
     const g = state.data.grades.get(k(t.id, studentId));
     return g && g.source === 'student' && !g.verified_at;
   });
 
-  if (unverified.length) {
-    const nowIso = new Date().toISOString();
-    const taskIds = unverified.map((t) => t.id);
-    try {
-      const { error } = await supabase.from('grades')
-        .update({ verified_at: nowIso })
-        .eq('student_id', studentId)
-        .in('task_id', taskIds)
-        .eq('source', 'student')
-        .is('verified_at', null);
-      if (error) throw error;
-    } catch (err) { showError(err); return; }
-
-    for (const t of unverified) {
-      const key = k(t.id, studentId);
-      const g = state.data.grades.get(key);
-      if (g) state.data.grades.set(key, { ...g, verified_at: nowIso, source: 'teacher' });
-    }
-    toast('Оценки студента зафиксированы', 'ok');
-    render();
+  if (!unverified.length) {
+    toast('Непроверенных оценок нет');
+    return;
   }
 
-  openStudentCard(studentId);
+  const nowIso = new Date().toISOString();
+  const taskIds = unverified.map((t) => t.id);
+  try {
+    const { error } = await supabase.from('grades')
+      .update({ verified_at: nowIso })
+      .eq('student_id', studentId)
+      .in('task_id', taskIds)
+      .eq('source', 'student')
+      .is('verified_at', null);
+    if (error) throw error;
+  } catch (err) { showError(err); return; }
+
+  for (const t of unverified) {
+    const key = k(t.id, studentId);
+    const g = state.data.grades.get(key);
+    if (g) state.data.grades.set(key, { ...g, verified_at: nowIso, source: 'teacher' });
+  }
+  toast('Оценки студента подтверждены', 'ok');
+  render();
 }
 
 async function openActivityByCode() {
