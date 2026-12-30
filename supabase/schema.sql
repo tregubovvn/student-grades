@@ -95,7 +95,7 @@ create table grades (
   student_id uuid not null references students(id) on delete cascade,
   value text check (value in ('0', '1', '2', '3', '4', '5')),
   source text check (source in ('teacher', 'student')),
-  student_submitted_at timestamptz,
+  student_submitted_at timestamptz,  -- когда студент внёс (справочно)
   edited_by uuid references auth.users(id),
   updated_at timestamptz not null default now(),
   primary key (task_id, student_id)
@@ -333,7 +333,8 @@ create policy grades_teacher_delete on grades for delete
   using (is_teacher_of(discipline_of_task(task_id)));
 
 -- grades: студент — только свою, только если задание открыто,
--- он отмечен присутствующим и однократный ввод ещё не использован
+-- он отмечен присутствующим и оценки ещё нет (вносит один раз;
+-- дальше любые изменения — только преподаватель)
 create policy grades_student_insert on grades for insert with check (
   is_own_student(student_id)
   and value in ('0', '1', '2', '3', '4', '5')
@@ -348,22 +349,5 @@ create policy grades_student_insert on grades for insert with check (
   )
 );
 
-create policy grades_student_update on grades for update using (
-  is_own_student(student_id)
-  and student_submitted_at is null
-  and exists (
-    select 1
-    from tasks t
-    join lessons l on l.id = t.lesson_id
-    join attendance a on a.lesson_id = l.id and a.student_id = grades.student_id
-    where t.id = task_id
-      and t.student_editable
-      and a.status = 'present'
-  )
-)
-with check (
-  is_own_student(student_id)
-  and value in ('0', '1', '2', '3', '4', '5')
-);
-
--- DELETE студенту недоступен (нет политики).
+-- UPDATE и DELETE студенту недоступны (политик нет):
+-- оценка вносится один раз, изменять её может только преподаватель.

@@ -1,6 +1,6 @@
 import { supabase } from './supabase.js';
 import { logout } from './auth.js';
-import { esc, toast, showError, formatDateRu } from './ui.js';
+import { esc, toast, showError, formatDateRu, gradeClass } from './ui.js';
 
 const LS_STUDENT = 'sg_student_id';
 const k = (...parts) => parts.join(':');
@@ -206,25 +206,22 @@ function renderGrades() {
     const rows = tasks.length ? tasks.map((t) => {
       const g = grades.get(t.id);
       const val = g ? String(g.value) : '';
-      const canEdit = att === 'present' && t.student_editable && (!g || g.student_submitted_at === null);
+      const canEdit = att === 'present' && t.student_editable && !g;
 
       let control = '';
       let note = '';
 
       if (canEdit) {
-        const activeVal = g ? String(g.value) : '';
         control = `<div class="grade-picker">${
           [0, 1, 2, 3, 4, 5].map((v) =>
-            `<button class="gp-btn ${activeVal === String(v) ? 'active' : ''}" data-st-grade="${v}" data-task="${t.id}">${v}</button>`
+            `<button class="gp-btn" data-st-grade="${v}" data-task="${t.id}">${v}</button>`
           ).join('')
         }</div>`;
-        note = g
-          ? '<div class="grade-note open">можно изменить один раз</div>'
-          : '<div class="grade-note open">внесите оценку (один раз)</div>';
+        note = '<div class="grade-note open">внесите оценку (один раз)</div>';
       } else if (g) {
-        control = `<span class="grade-value ${g.source === 'student' ? 'from-student' : ''}">${esc(val)}</span>`;
+        control = `<span class="grade-value ${g.source === 'student' ? 'from-student' : ''} ${gradeClass(val)}">${esc(val)}</span>`;
         note = g.source === 'student'
-          ? '<div class="grade-note done">✓ внесено вами</div>'
+          ? '<div class="grade-note done">✓ внесено вами · изменить может только преподаватель</div>'
           : '<div class="grade-note teacher">оценено преподавателем</div>';
       } else if (att === 'absent') {
         control = '<span class="att-label bad">пропуск</span>';
@@ -293,26 +290,27 @@ async function onClick(e) {
       showError(err);
       // перезагрузим данные, чтобы показать актуальное состояние
       try { await loadData(); } catch { /* ignore */ }
+      render();
       return;
     }
     render();
   }
 }
 
+// Оценка студентом вносится только один раз (INSERT). Изменение — только преподавателем.
 async function submitGrade(taskId, value) {
   const sid = state.studentId;
-  const existing = state.grades.get(taskId);
+  if (state.grades.has(taskId)) {
+    throw new Error('Оценка уже внесена — изменить её может только преподаватель');
+  }
 
-  if (existing) {
-    const { error } = await supabase.from('grades')
-      .update({ value: String(value) })
-      .eq('task_id', taskId)
-      .eq('student_id', sid);
-    if (error) throw error;
-  } else {
-    const { error } = await supabase.from('grades')
-      .insert({ task_id: taskId, student_id: sid, value: String(value) });
-    if (error) throw error;
+  const { error } = await supabase.from('grades')
+    .insert({ task_id: taskId, student_id: sid, value: String(value) });
+  if (error) {
+    if (error.code === '23505') {
+      throw new Error('Оценка уже внесена — изменить её может только преподаватель');
+    }
+    throw error;
   }
 
   await loadData();

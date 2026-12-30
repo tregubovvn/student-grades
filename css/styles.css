@@ -14,6 +14,13 @@
   --ok-soft: #d1fae5;
   --warn: #b45309;
   --warn-soft: #fef3c7;
+  /* Цветовая схема оценок: 5 — зелёный, 4 — синий, 3 — жёлтый, 2 — оранжевый, 1/0 — красный */
+  --g5-bg: #d1fae5; --g5-fg: #047857;
+  --g4-bg: #dbeafe; --g4-fg: #1d4ed8;
+  --g3-bg: #fef3c7; --g3-fg: #92400e;
+  --g2-bg: #ffedd5; --g2-fg: #c2410c;
+  --g1-bg: #fee2e2; --g1-fg: #b91c1c;
+  --g0-bg: #fecaca; --g0-fg: #7f1d1d;
   --radius: 10px;
   --shadow: 0 1px 3px rgba(16, 24, 40, .08), 0 1px 2px rgba(16, 24, 40, .04);
 }
@@ -366,9 +373,28 @@ textarea.input { resize: vertical; }
 .att-none { color: var(--muted); }
 .att-cell:hover { filter: brightness(.96); }
 
-.grade-cell { padding: 2px; width: 48px; }
-.grade-cell.from-student { background: var(--warn-soft); }
-.grade-cell.from-student .grade-input { color: var(--warn); font-weight: 700; }
+.grade-cell { padding: 2px; width: 48px; position: relative; }
+.grade-cell:is(.g-0, .g-1, .g-2, .g-3, .g-4, .g-5) { background: var(--grade-bg); }
+.grade-cell:is(.g-0, .g-1, .g-2, .g-3, .g-4, .g-5) .grade-input { color: var(--grade-fg); font-weight: 700; }
+.grade-cell.from-student::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary);
+  pointer-events: none;
+}
+
+/* Палитра оценок (через CSS-переменные --grade-bg / --grade-fg) */
+.g-5 { --grade-bg: var(--g5-bg); --grade-fg: var(--g5-fg); }
+.g-4 { --grade-bg: var(--g4-bg); --grade-fg: var(--g4-fg); }
+.g-3 { --grade-bg: var(--g3-bg); --grade-fg: var(--g3-fg); }
+.g-2 { --grade-bg: var(--g2-bg); --grade-fg: var(--g2-fg); }
+.g-1 { --grade-bg: var(--g1-bg); --grade-fg: var(--g1-fg); }
+.g-0 { --grade-bg: var(--g0-bg); --grade-fg: var(--g0-fg); }
 
 .grade-input {
   width: 40px;
@@ -430,6 +456,66 @@ textarea.input { resize: vertical; }
 }
 .gp-btn:hover { background: var(--surface-2); }
 .gp-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.gp-btn.active[data-grade-btn="5"], .gp-btn.active[data-st-grade="5"] { background: var(--g5-fg); border-color: var(--g5-fg); color: #fff; }
+.gp-btn.active[data-grade-btn="4"], .gp-btn.active[data-st-grade="4"] { background: var(--g4-fg); border-color: var(--g4-fg); color: #fff; }
+.gp-btn.active[data-grade-btn="3"], .gp-btn.active[data-st-grade="3"] { background: var(--g3-fg); border-color: var(--g3-fg); color: #fff; }
+.gp-btn.active[data-grade-btn="2"], .gp-btn.active[data-st-grade="2"] { background: var(--g2-fg); border-color: var(--g2-fg); color: #fff; }
+.gp-btn.active[data-grade-btn="1"], .gp-btn.active[data-st-grade="1"] { background: var(--g1-fg); border-color: var(--g1-fg); color: #fff; }
+.gp-btn.active[data-grade-btn="0"], .gp-btn.active[data-st-grade="0"] { background: var(--g0-fg); border-color: var(--g0-fg); color: #fff; }
+
+/* ---------- Легенда цветов (таблица преподавателя) ---------- */
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.legend-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.legend-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: 12px;
+}
+.legend-chip:is(.g-0, .g-1, .g-2, .g-3, .g-4, .g-5) { background: var(--grade-bg); color: var(--grade-fg); }
+.legend-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--primary); }
+.att-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+/* ---------- Мобильная вкладка «Студенты» ---------- */
+
+.mobile-tabs { margin: 4px 0 12px; }
+.m-student-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.m-student-row:hover { border-color: var(--primary); }
+.m-student-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.m-student-row-arrow { color: var(--muted); font-size: 18px; }
 
 .att-seg { display: flex; }
 .att-seg .seg-btn { padding: 10px 8px; }
@@ -587,6 +673,12 @@ textarea.input { resize: vertical; }
   background: var(--surface);
 }
 .card-grade-input:focus { box-shadow: 0 0 0 2px var(--primary-soft); }
+.card-grade-input:is(.g-0, .g-1, .g-2, .g-3, .g-4, .g-5) {
+  background: var(--grade-bg);
+  color: var(--grade-fg);
+  border-color: var(--grade-bg);
+  font-weight: 700;
+}
 
 .tag {
   display: inline-block;
@@ -640,8 +732,16 @@ textarea.input { resize: vertical; }
 .s-task-control { flex: 0 0 auto; min-width: 170px; }
 .s-task-control .grade-picker { min-width: 210px; }
 
-.grade-value { font-size: 22px; font-weight: 700; display: inline-block; padding: 0 8px; }
-.grade-value.from-student { color: var(--warn); }
+.grade-value {
+  font-size: 22px;
+  font-weight: 700;
+  display: inline-block;
+  padding: 2px 12px;
+  border-radius: 10px;
+  min-width: 44px;
+  text-align: center;
+}
+.grade-value.from-student { box-shadow: 0 0 0 2px var(--primary-soft); }
 
 .grade-note { flex-basis: 100%; font-size: 11px; }
 .grade-note.open { color: var(--primary); }

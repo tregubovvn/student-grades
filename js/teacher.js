@@ -2,7 +2,7 @@ import { supabase } from './supabase.js';
 import { requireTeacher, logout } from './auth.js';
 import {
   esc, toast, showError, openModal, confirmAction,
-  formatDateRu, todayISO, copyText,
+  formatDateRu, todayISO, copyText, gradeClass,
 } from './ui.js';
 
 const MOBILE_BP = '(max-width: 899px)';
@@ -17,6 +17,8 @@ const state = {
   disciplines: [],
   disciplineId: null,
   data: null,
+  mobileTab: 'today', // 'today' | 'students'
+  mobileSearch: '',
 };
 
 const isMobile = () => window.matchMedia(MOBILE_BP).matches;
@@ -36,6 +38,7 @@ export async function initTeacherApp(appEl) {
   });
   app.addEventListener('click', onAppClick);
   app.addEventListener('change', onAppChange);
+  app.addEventListener('input', onAppInput);
   app.addEventListener('keydown', onAppKeydown);
   window.addEventListener('hashchange', onRoute);
 
@@ -247,7 +250,22 @@ function renderDesktopDiscipline() {
       «Посещ.»: клик — присутствует ✓ → пропуск П → не отмечено.
       Оценка: введите цифру 0–5 в ячейку (Enter — следующая). Клик по ФИО — карточка студента.
     </div>
+    ${renderLegend()}
     ${renderTable()}`;
+}
+
+function renderLegend() {
+  return `<div class="legend">
+    <span class="legend-item"><span class="legend-chip g-5">5</span>отлично</span>
+    <span class="legend-item"><span class="legend-chip g-4">4</span>хорошо</span>
+    <span class="legend-item"><span class="legend-chip g-3">3</span>удовлетворительно</span>
+    <span class="legend-item"><span class="legend-chip g-2">2</span>слабо</span>
+    <span class="legend-item"><span class="legend-chip g-1">1</span>плохо</span>
+    <span class="legend-item"><span class="legend-chip g-0">0</span>не выполнено</span>
+    <span class="legend-item"><span class="legend-dot"></span>внёс студент</span>
+    <span class="legend-item"><span class="att-chip att-present">✓</span>присутствовал</span>
+    <span class="legend-item"><span class="att-chip att-absent">П</span>пропуск</span>
+  </div>`;
 }
 
 function renderTable() {
@@ -290,8 +308,9 @@ function renderTable() {
         const g = grades.get(k(t.id, s.id));
         const val = g ? String(g.value) : '';
         const cls = g && g.source === 'student' ? 'from-student' : '';
+        const colorCls = gradeClass(val);
         const title = g && g.source === 'student' ? 'Внёс студент' : '';
-        html += `<td class="grade-cell ${cls}" title="${title}">
+        html += `<td class="grade-cell ${colorCls} ${cls}" title="${title}">
           <input class="grade-input" data-task="${t.id}" data-student="${s.id}"
                  inputmode="numeric" maxlength="1" value="${esc(val)}"
                  aria-label="${esc(s.full_name)} — ${esc(t.title)}">
@@ -380,12 +399,54 @@ function renderMobileToday() {
       ${studentCards}`;
   }
 
+  const tabsHtml = `
+    <div class="tabs mobile-tabs">
+      <button class="tab ${state.mobileTab === 'today' ? 'active' : ''}" data-m-tab="today">Сегодня</button>
+      <button class="tab ${state.mobileTab === 'students' ? 'active' : ''}" data-m-tab="students">Студенты</button>
+    </div>`;
+
+  const studentsHtml = state.mobileTab === 'students' ? `
+    <div class="m-card">
+      <label class="field-label" for="m-student-search">Поиск студента</label>
+      <input id="m-student-search" class="input" type="search" data-m-student-search
+             placeholder="ФИО или номер студенческого"
+             value="${esc(state.mobileSearch)}" autocomplete="off">
+    </div>
+    <div data-m-student-list>${renderMobileStudentList()}</div>` : contentHtml;
+
   app.innerHTML = `
     <div class="mobile-page">
       <label class="field-label" for="m-disc-select">Дисциплина</label>
       <select id="m-disc-select" class="input" data-mobile-disc-select>${options}</select>
-      ${contentHtml}
+      ${tabsHtml}
+      ${studentsHtml}
     </div>`;
+}
+
+function renderMobileStudentList() {
+  const students = state.data.students;
+  if (!students.length) {
+    return '<div class="empty">В дисциплине пока нет студентов (добавьте их на компьютере).</div>';
+  }
+  const q = state.mobileSearch.trim().toLowerCase();
+  const filtered = q
+    ? students.filter((s) =>
+      String(s.full_name).toLowerCase().includes(q) ||
+      String(s.gradebook_no).toLowerCase().includes(q))
+    : students;
+
+  if (!filtered.length) {
+    return `<div class="empty">Никого не нашли по запросу «${esc(state.mobileSearch.trim())}».</div>`;
+  }
+
+  return filtered.map((s) => `
+    <button type="button" class="m-card m-student-row" data-student-card="${s.id}">
+      <span class="m-student-row-main">
+        <span class="m-student-name">${esc(s.full_name)}</span>
+        <span class="muted small">№ ${esc(s.gradebook_no)}</span>
+      </span>
+      <span class="m-student-row-arrow">→</span>
+    </button>`).join('');
 }
 
 // ------------------------------------------------------------
@@ -393,6 +454,13 @@ function renderMobileToday() {
 // ------------------------------------------------------------
 
 async function onAppClick(e) {
+  const mTab = e.target.closest('[data-m-tab]');
+  if (mTab) {
+    state.mobileTab = mTab.dataset.mTab;
+    render();
+    return;
+  }
+
   const actionEl = e.target.closest('[data-action]');
   if (actionEl) {
     const action = actionEl.dataset.action;
@@ -443,6 +511,14 @@ async function onAppChange(e) {
   if (input) await handleGradeInputChange(input);
 }
 
+function onAppInput(e) {
+  const input = e.target.closest('[data-m-student-search]');
+  if (!input) return;
+  state.mobileSearch = input.value;
+  const list = app.querySelector('[data-m-student-list]');
+  if (list) list.innerHTML = renderMobileStudentList();
+}
+
 function onAppKeydown(e) {
   const input = e.target.closest('.grade-input');
   if (!input) return;
@@ -480,7 +556,10 @@ async function handleGradeInputChange(input) {
   }
 
   const td = input.closest('.grade-cell');
-  if (td) td.classList.remove('from-student');
+  if (td) {
+    td.classList.remove('from-student', 'g-0', 'g-1', 'g-2', 'g-3', 'g-4', 'g-5');
+    if (val !== '') td.classList.add(gradeClass(val));
+  }
   input.value = val;
 }
 
@@ -500,22 +579,19 @@ async function teacherSetGrade(taskId, studentId, value) {
     return;
   }
 
-  const nowIso = new Date().toISOString();
-  // Ручной ввод преподавателя блокирует ячейку для студента (student_submitted_at = now).
   const { error } = await supabase.from('grades').upsert({
     task_id: taskId,
     student_id: studentId,
     value: String(value),
-    student_submitted_at: nowIso,
   }, { onConflict: 'task_id,student_id' });
   if (error) throw error;
 
+  // Оценка преподавателя: с этого момента студент изменить ячейку не может.
   state.data.grades.set(key, {
     task_id: taskId,
     student_id: studentId,
     value: String(value),
     source: 'teacher',
-    student_submitted_at: nowIso,
   });
 }
 
@@ -552,14 +628,6 @@ async function cycleAttendance(lessonId, studentId) {
     td.className = `att-cell ${next === 'present' ? 'att-present' : next === 'absent' ? 'att-absent' : 'att-none'}`;
     td.textContent = next === 'present' ? '✓' : next === 'absent' ? 'П' : '';
   }
-}
-
-async function reopenGrade(taskId, studentId) {
-  const { error } = await supabase.from('grades')
-    .update({ student_submitted_at: null })
-    .eq('task_id', taskId)
-    .eq('student_id', studentId);
-  if (error) throw error;
 }
 
 // ------------------------------------------------------------
@@ -1142,24 +1210,18 @@ function openStudentCard(studentId) {
         const g = grades.get(k(t.id, student.id));
         const val = g ? String(g.value) : '';
         let status = '<span class="tag tag-none">нет оценки</span>';
-        let reopenBtn = '';
         if (g) {
-          if (g.student_submitted_at) {
-            status = g.source === 'student'
-              ? '<span class="tag tag-student">внёс студент</span>'
-              : '<span class="tag tag-teacher">оценка преподавателя</span>';
-            reopenBtn = `<button type="button" class="btn btn-small" data-card-reopen data-task="${t.id}">Разрешить изменить</button>`;
-          } else {
-            status = '<span class="tag tag-open">открыто студенту</span>';
-          }
+          status = g.source === 'student'
+            ? '<span class="tag tag-student">внёс студент</span>'
+            : '<span class="tag tag-teacher">оценка преподавателя</span>';
         }
 
         return `<div class="card-task-row">
           <span class="card-task-title">${esc(t.title)}${t.student_editable ? '' : ' <span class="muted small">(студентам нельзя)</span>'}</span>
           <span class="card-task-controls">
-            <input class="grade-input card-grade-input" data-card-grade data-task="${t.id}"
+            <input class="grade-input card-grade-input ${gradeClass(val)}" data-card-grade data-task="${t.id}"
                    inputmode="numeric" maxlength="1" value="${esc(val)}" aria-label="${esc(t.title)}">
-            ${status}${reopenBtn}
+            ${status}
           </span>
         </div>`;
       }).join('') : '<div class="muted small">Активностей нет</div>';
@@ -1185,18 +1247,6 @@ function openStudentCard(studentId) {
       } catch (err) { showError(err); return; }
       renderCard();
       render();
-      return;
-    }
-
-    const reopenBtn = e.target.closest('[data-card-reopen]');
-    if (reopenBtn) {
-      try {
-        await reopenGrade(reopenBtn.dataset.task, studentId);
-        await reloadDiscipline();
-        render();
-        renderCard();
-        toast('Студент сможет один раз изменить оценку', 'ok');
-      } catch (err) { showError(err); }
     }
   });
 

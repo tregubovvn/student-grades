@@ -10,6 +10,12 @@ export function esc(value) {
   }[ch]));
 }
 
+// CSS-класс цвета оценки: g-0 … g-5 (или пустая строка).
+export function gradeClass(value) {
+  const v = value == null ? '' : String(value).trim();
+  return /^[0-5]$/.test(v) ? `g-${v}` : '';
+}
+
 export function formatDateRu(iso) {
   if (!iso) return '';
   const [y, m, d] = String(iso).slice(0, 10).split('-');
