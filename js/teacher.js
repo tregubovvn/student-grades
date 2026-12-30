@@ -1,10 +1,10 @@
-import { supabase } from './supabase.js?v=2026123012';
-import { requireTeacher, logout } from './auth.js?v=2026123012';
+import { supabase } from './supabase.js?v=2026123013';
+import { requireTeacher, logout } from './auth.js?v=2026123013';
 import {
   esc, toast, showError, openModal, confirmAction,
   formatDateRu, todayISO, copyText, gradeClass,
   openGradePicker,
-} from './ui.js?v=2026123012';
+} from './ui.js?v=2026123013';
 
 const MOBILE_BP = '(max-width: 899px)';
 const LS_DISC = 'sg_teacher_discipline';
@@ -254,6 +254,7 @@ function renderDesktopDiscipline() {
       </div>
       <div class="toolbar">
         <button class="btn btn-primary" data-action="new-lesson">+ Занятие</button>
+        <button class="btn" data-action="open-import">Импорт</button>
         <button class="btn" data-action="open-students">Студенты</button>
         <button class="btn" data-action="open-settings">Настройки</button>
       </div>
@@ -274,6 +275,7 @@ function renderLegend() {
     <span class="legend-item"><span class="legend-chip g-2">2</span>слабо</span>
     <span class="legend-item"><span class="legend-chip g-1">1</span>плохо</span>
     <span class="legend-item"><span class="legend-chip g-0">0</span>не выполнено</span>
+    <span class="legend-item"><span class="task-flag">•</span>активно — студенты могут вносить</span>
     <span class="legend-item"><span class="att-chip att-present">✓</span>присутствовал</span>
     <span class="legend-item"><span class="att-chip att-absent">П</span>пропуск</span>
   </div>`;
@@ -304,7 +306,7 @@ function renderTable() {
     const tasks = tasksByLesson.get(l.id) || [];
     const attTh = '<th class="att-th">Посещ.</th>';
     const taskThs = tasks.map((t) =>
-      `<th class="task-th" title="${esc(t.title)} · код ${esc(t.code || '')}${t.student_editable ? ' — студенты могут вносить' : ' — вносит только преподаватель'}">
+      `<th class="task-th" title="${esc(t.title)} · код ${esc(t.code || '')}${t.student_editable ? ' — активно: студенты могут вносить' : ' — не активно: вносит только преподаватель'}">
         <div class="task-th-title">${esc(t.title)}${t.student_editable ? ' <span class="task-flag" title="Студенты могут вносить">•</span>' : ''}</div>
         <div class="task-code">${esc(t.code || '—')}</div>
       </th>`
@@ -435,7 +437,7 @@ function renderMobileDay(date, isToday = false) {
     const gridHead = taskCols ? `
       <div class="m-grid-head" style="--task-cols:${taskCols}">
         <span class="mg-name">Студент</span>
-        ${tasks.map((t) => `<span class="mg-task" title="${esc(t.title)} · код ${esc(t.code || '')}">${esc(t.title)}<span class="mg-code">${esc(t.code || '')}</span></span>`).join('')}
+        ${tasks.map((t) => `<span class="mg-task" title="${esc(t.title)}${t.student_editable ? ' · активно' : ' · не активно'} · код ${esc(t.code || '')}">${esc(t.title)}${t.student_editable ? ' •' : ''}<span class="mg-code">${esc(t.code || '')}</span></span>`).join('')}
         <span class="mg-att">Пос.</span>
       </div>` : '';
 
@@ -577,6 +579,7 @@ async function onAppClick(e) {
     if (action === 'new-lesson') { openLessonModal(null); return; }
     if (action === 'new-lesson-today') { openLessonModal(null, { date: todayISO() }); return; }
     if (action === 'new-lesson-date') { openLessonModal(null, { date: actionEl.dataset.date || todayISO() }); return; }
+    if (action === 'open-import') { openImportModal(); return; }
     if (action === 'open-students') { openStudentsModal(); return; }
     if (action === 'open-settings') { openSettingsModal(); return; }
     if (action === 'open-activity-by-code') { openActivityByCode(); return; }
@@ -991,8 +994,12 @@ function openLessonModal(lessonId = null, defaults = {}) {
   const existingTasks = existingLesson
     ? (state.data.tasksByLesson.get(existingLesson.id) || [])
     : [];
-  const rows = existingTasks.map((t) => ({ id: t.id, title: t.title }));
-  if (!existingLesson && !rows.length) rows.push({ title: '' });
+  const rows = existingTasks.map((t) => ({
+    id: t.id,
+    title: t.title,
+    student_editable: t.student_editable !== false,
+  }));
+  if (!existingLesson && !rows.length) rows.push({ title: '', student_editable: true });
 
   const wrap = document.createElement('div');
   wrap.innerHTML = `
@@ -1007,9 +1014,13 @@ function openLessonModal(lessonId = null, defaults = {}) {
       </div>
       <div class="field">
         <span>Активности (задания), которые оцениваются на занятии</span>
+        <label class="check-line">
+          <input type="checkbox" data-all-active>
+          <span>Режим «Активно» для всех активностей занятия</span>
+        </label>
         <div class="task-rows" data-task-rows></div>
         <button type="button" class="btn btn-small" data-add-task>+ Добавить активность</button>
-        <p class="muted small">Новые активности открыты для ввода студентами (присутствующим, однократно).</p>
+        <p class="muted small">Режим «Активно» включён по умолчанию для новых активностей: студент, отмеченный присутствующим, может один раз ввести оценку. Режим можно выключить у отдельной активности или у всего занятия.</p>
       </div>
       <div class="modal-actions modal-actions-split">
         ${existingLesson ? '<button type="button" class="btn btn-danger-soft" data-delete-lesson>Удалить занятие</button>' : ''}
@@ -1020,26 +1031,50 @@ function openLessonModal(lessonId = null, defaults = {}) {
     </form>`;
 
   const rowsBox = wrap.querySelector('[data-task-rows]');
+  const allActiveBox = wrap.querySelector('[data-all-active]');
+
+  function syncAllActive() {
+    if (!allActiveBox) return;
+    allActiveBox.checked = rows.length > 0 && rows.every((r) => r.student_editable !== false);
+  }
 
   function renderRows() {
     rowsBox.innerHTML = rows.map((r, i) => `
       <div class="task-row">
         <input class="input" data-task-idx="${i}" placeholder="Например: ДЗ, Тест, Опрос"
                value="${esc(r.title)}" maxlength="120">
+        <label class="task-active-toggle" title="Режим «Активно»: студент может один раз ввести оценку">
+          <input type="checkbox" data-task-active="${i}" ${r.student_editable !== false ? 'checked' : ''}>
+          <span>Активно</span>
+        </label>
         <button type="button" class="icon-btn" data-remove-task="${i}" title="Удалить активность">×</button>
       </div>`).join('');
 
     rowsBox.querySelectorAll('[data-task-idx]').forEach((inp) => {
       inp.oninput = () => { rows[Number(inp.dataset.taskIdx)].title = inp.value; };
     });
+    rowsBox.querySelectorAll('[data-task-active]').forEach((cb) => {
+      cb.onchange = () => {
+        rows[Number(cb.dataset.taskActive)].student_editable = cb.checked;
+        syncAllActive();
+      };
+    });
     rowsBox.querySelectorAll('[data-remove-task]').forEach((btn) => {
       btn.onclick = () => { rows.splice(Number(btn.dataset.removeTask), 1); renderRows(); };
     });
+    syncAllActive();
   }
   renderRows();
 
+  allActiveBox.onchange = () => {
+    const val = allActiveBox.checked;
+    rows.forEach((r) => { r.student_editable = val; });
+    renderRows();
+    syncAllActive();
+  };
+
   wrap.querySelector('[data-add-task]').onclick = () => {
-    rows.push({ title: '' });
+    rows.push({ title: '', student_editable: true });
     renderRows();
     const inputs = rowsBox.querySelectorAll('[data-task-idx]');
     if (inputs.length) inputs[inputs.length - 1].focus();
@@ -1060,7 +1095,11 @@ function openLessonModal(lessonId = null, defaults = {}) {
     if (!topic) { toast('Укажите тему занятия', 'error'); return; }
 
     const cleanRows = rows
-      .map((r) => ({ id: r.id, title: String(r.title || '').trim() }))
+      .map((r) => ({
+        id: r.id,
+        title: String(r.title || '').trim(),
+        student_editable: r.student_editable !== false,
+      }))
       .filter((r) => r.title);
 
     try {
@@ -1074,7 +1113,12 @@ function openLessonModal(lessonId = null, defaults = {}) {
 
         if (cleanRows.length) {
           const { error: tErr } = await supabase.from('tasks').insert(
-            cleanRows.map((r, i) => ({ lesson_id: lesson.id, title: r.title, position: i })),
+            cleanRows.map((r, i) => ({
+              lesson_id: lesson.id,
+              title: r.title,
+              position: i,
+              student_editable: r.student_editable,
+            })),
           );
           if (tErr) throw tErr;
         }
@@ -1095,11 +1139,17 @@ function openLessonModal(lessonId = null, defaults = {}) {
           const r = cleanRows[i];
           if (r.id) {
             const { error: uErr } = await supabase.from('tasks')
-              .update({ title: r.title, position: i }).eq('id', r.id);
+              .update({ title: r.title, position: i, student_editable: r.student_editable })
+              .eq('id', r.id);
             if (uErr) throw uErr;
           } else {
             const { error: iErr } = await supabase.from('tasks')
-              .insert({ lesson_id: existingLesson.id, title: r.title, position: i });
+              .insert({
+                lesson_id: existingLesson.id,
+                title: r.title,
+                position: i,
+                student_editable: r.student_editable,
+              });
             if (iErr) throw iErr;
           }
         }
@@ -1138,6 +1188,207 @@ function openLessonModal(lessonId = null, defaults = {}) {
       } catch (err) { showError(err); }
     };
   }
+}
+
+// ------------------------------------------------------------
+// Массовый импорт занятий (CSV / вставка из таблицы)
+// ------------------------------------------------------------
+
+function parseImportDate(str) {
+  const s = String(str || '').trim();
+  let m = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$/);
+  if (m) {
+    const d = Number(m[1]);
+    const mo = Number(m[2]);
+    let y = Number(m[3]);
+    if (y < 100) y += 2000;
+    const dt = new Date(y, mo - 1, d);
+    if (dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d) {
+      return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+    return null;
+  }
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) {
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const d = Number(m[3]);
+    const dt = new Date(y, mo - 1, d);
+    if (dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d) return s;
+  }
+  return null;
+}
+
+function parseImportText(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const map = new Map();
+  const errors = [];
+
+  lines.forEach((raw, idx) => {
+    const line = raw.trim();
+    if (!line) return;
+    const lineNo = idx + 1;
+    const delim = line.includes('\t') ? '\t' : (line.includes(';') ? ';' : ',');
+    const cells = line.split(delim).map((c) => c.trim().replace(/^"|"$/g, ''));
+    // пропускаем строку-заголовок из таблицы («Дата; Тема; ...»)
+    if (/^(дата|date)$/i.test(cells[0])) return;
+    if (cells.length < 3) {
+      errors.push(`Строка ${lineNo}: нужно «дата; тема; активности…»`);
+      return;
+    }
+    const date = parseImportDate(cells[0]);
+    if (!date) { errors.push(`Строка ${lineNo}: не распознана дата «${cells[0]}»`); return; }
+    const topic = cells[1].trim();
+    if (!topic) { errors.push(`Строка ${lineNo}: не указана тема занятия`); return; }
+    const acts = cells.slice(2).map((c) => c.trim()).filter(Boolean);
+    if (!acts.length) { errors.push(`Строка ${lineNo}: не указаны активности`); return; }
+
+    const key = `${date}|${topic.toLowerCase()}`;
+    if (!map.has(key)) map.set(key, { date, topic, activities: [] });
+    const item = map.get(key);
+    for (const a of acts) {
+      if (!item.activities.some((x) => x.toLowerCase() === a.toLowerCase())) item.activities.push(a);
+    }
+  });
+
+  return { lessons: Array.from(map.values()), errors };
+}
+
+function openImportModal() {
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `
+    <div class="form">
+      <p class="muted small">
+        Вставьте строки из таблицы или CSV: <b>дата; тема занятия; активности…</b>
+        (разделитель — точка с запятой или табуляция). Пример:
+        <code>12.02.2026; Лекция; задание; тест; опрос1; опрос2</code>.
+        Несколько строк с одной датой и темой объединяются в одно занятие.
+        Новые активности получают режим «Активно» и 3-значный код автоматически.
+      </p>
+      <label class="field"><span>Файл CSV / TXT (необязательно)</span>
+        <input class="input" type="file" accept=".csv,.txt,text/csv,text/plain" data-import-file></label>
+      <label class="field"><span>Данные для импорта</span>
+        <textarea class="input" rows="8" data-import-text
+          placeholder="12.02.2026; Лекция; задание; тест; опрос1; опрос2"></textarea></label>
+      <div data-import-preview class="batch-preview"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn" data-cancel>Отмена</button>
+        <button type="button" class="btn btn-primary" data-import-run disabled>Импортировать</button>
+      </div>
+    </div>`;
+
+  const modal = openModal({ title: 'Импорт занятий', content: wrap, size: 'wide' });
+  const textArea = wrap.querySelector('[data-import-text]');
+  const preview = wrap.querySelector('[data-import-preview]');
+  const runBtn = wrap.querySelector('[data-import-run]');
+  let parsed = { lessons: [], errors: [] };
+
+  function findExistingLesson(date, topic) {
+    const lesson = state.data.lessons.find((l) =>
+      l.date === date && String(l.topic || '').trim().toLowerCase() === topic.trim().toLowerCase());
+    if (!lesson) return null;
+    return { lesson, tasks: state.data.tasksByLesson.get(lesson.id) || [] };
+  }
+
+  function refreshPreview() {
+    parsed = parseImportText(textArea.value);
+    if (!textArea.value.trim()) {
+      preview.innerHTML = '';
+      runBtn.disabled = true;
+      runBtn.textContent = 'Импортировать';
+      return;
+    }
+
+    const rowsHtml = parsed.lessons.map((item) => {
+      const ex = findExistingLesson(item.date, item.topic);
+      let note = '';
+      if (ex) {
+        const exTitles = new Set(ex.tasks.map((t) => String(t.title).toLowerCase()));
+        const toAdd = item.activities.filter((a) => !exTitles.has(a.toLowerCase()));
+        note = toAdd.length
+          ? ` <span class="muted">(добавится к существующему занятию: +${toAdd.length})</span>`
+          : ' <span class="muted">(уже есть — пропуск)</span>';
+      }
+      return `<li>${formatDateRu(item.date)} — <b>${esc(item.topic)}</b>: ${esc(item.activities.join(', '))}${note}</li>`;
+    }).join('');
+
+    preview.innerHTML = `
+      ${parsed.lessons.length ? `<div class="batch-ok">Занятий к импорту: ${parsed.lessons.length}</div><ul class="batch-list">${rowsHtml}</ul>` : ''}
+      ${parsed.errors.length ? `<div class="batch-err">${parsed.errors.map((e) => `<div>${esc(e)}</div>`).join('')}</div>` : ''}`;
+
+    runBtn.disabled = parsed.errors.length > 0 || parsed.lessons.length === 0;
+  }
+
+  textArea.addEventListener('input', refreshPreview);
+  wrap.querySelector('[data-import-file]').addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      textArea.value = String(reader.result || '');
+      refreshPreview();
+    };
+    reader.onerror = () => toast('Не удалось прочитать файл', 'error');
+    reader.readAsText(file, 'utf-8');
+  });
+  wrap.querySelector('[data-cancel]').onclick = () => modal.close();
+
+  runBtn.onclick = async () => {
+    refreshPreview();
+    if (parsed.errors.length || !parsed.lessons.length) return;
+    runBtn.disabled = true;
+    runBtn.textContent = 'Импорт…';
+
+    let createdLessons = 0;
+    let addedTasks = 0;
+
+    try {
+      for (const item of parsed.lessons) {
+        const ex = findExistingLesson(item.date, item.topic);
+        if (ex) {
+          const exTitles = new Set(ex.tasks.map((t) => String(t.title).toLowerCase()));
+          const toAdd = item.activities.filter((a) => !exTitles.has(a.toLowerCase()));
+          if (!toAdd.length) continue;
+          const { error } = await supabase.from('tasks').insert(
+            toAdd.map((title, i) => ({
+              lesson_id: ex.lesson.id,
+              title,
+              position: ex.tasks.length + i,
+            })),
+          );
+          if (error) throw error;
+          addedTasks += toAdd.length;
+        } else {
+          const { data: lesson, error } = await supabase.from('lessons').insert({
+            discipline_id: state.disciplineId,
+            date: item.date,
+            topic: item.topic,
+          }).select('id').single();
+          if (error) throw error;
+          createdLessons += 1;
+
+          const { error: tErr } = await supabase.from('tasks').insert(
+            item.activities.map((title, i) => ({
+              lesson_id: lesson.id,
+              title,
+              position: i,
+            })),
+          );
+          if (tErr) throw tErr;
+          addedTasks += item.activities.length;
+        }
+      }
+
+      modal.close();
+      await reloadDiscipline();
+      render();
+      toast(`Импорт завершён: занятий +${createdLessons}, активностей +${addedTasks}`, 'ok');
+    } catch (err) {
+      showError(err);
+      runBtn.disabled = false;
+      runBtn.textContent = 'Импортировать';
+    }
+  };
 }
 
 // ------------------------------------------------------------
@@ -1440,7 +1691,7 @@ function openStudentCard(studentId) {
                    inputmode="numeric" maxlength="1" value="${esc(val)}" aria-label="${esc(t.title)}">`;
 
         return `<div class="card-task-row">
-          <span class="card-task-title">${esc(t.title)} <span class="task-code">${esc(t.code || '')}</span>${t.student_editable ? '' : ' <span class="muted small">(студентам нельзя)</span>'}</span>
+          <span class="card-task-title">${esc(t.title)} <span class="task-code">${esc(t.code || '')}</span>${t.student_editable ? '' : ' <span class="muted small">(не активно)</span>'}</span>
           <span class="card-task-controls">${gradeControl}${unverified ? ' <span class="tag tag-warn">не проверено</span>' : ''}</span>
         </div>`;
       }).join('') : '<div class="muted small">Активностей нет</div>';

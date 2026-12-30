@@ -387,8 +387,8 @@ create policy grades_teacher_update on grades for update
 create policy grades_teacher_delete on grades for delete
   using (is_teacher_of(discipline_of_task(task_id)));
 
--- grades: студент — только свою, только за сегодняшнюю дату,
--- только если задание открыто, он отмечен присутствующим и оценки ещё нет
+-- grades: студент — только свою, только если активность в режиме «Активно»
+-- (student_editable = true, дата любая), он отмечен присутствующим и оценки ещё нет
 -- (вносит один раз; дальше любые изменения — только преподаватель)
 create policy grades_student_insert on grades for insert with check (
   is_own_student(student_id)
@@ -401,7 +401,6 @@ create policy grades_student_insert on grades for insert with check (
     where t.id = task_id
       and t.student_editable
       and a.status = 'present'
-      and l.date = current_date
   )
 );
 

@@ -1,9 +1,9 @@
-import { supabase } from './supabase.js?v=2026123012';
-import { logout } from './auth.js?v=2026123012';
+import { supabase } from './supabase.js?v=2026123013';
+import { logout } from './auth.js?v=2026123013';
 import {
-  esc, toast, showError, formatDateRu, gradeClass, todayISO,
+  esc, toast, showError, formatDateRu, gradeClass,
   openGradePicker,
-} from './ui.js?v=2026123012';
+} from './ui.js?v=2026123013';
 
 const LS_STUDENT = 'sg_student_id';
 const k = (...parts) => parts.join(':');
@@ -13,7 +13,7 @@ let topbar;
 
 const state = {
   studentId: null,
-  tab: 'grades',
+  tab: 'active', // 'active' | 'all' | 'info'
   student: null,
   discipline: null,
   lessons: [],
@@ -142,11 +142,12 @@ function render() {
 
   const tabs = `
     <div class="tabs student-tabs">
-      <button class="tab ${state.tab === 'grades' ? 'active' : ''}" data-tab="grades">Оценки</button>
+      <button class="tab ${state.tab === 'active' ? 'active' : ''}" data-tab="active">Активно</button>
+      <button class="tab ${state.tab === 'all' ? 'active' : ''}" data-tab="all">Все оценки</button>
       <button class="tab ${state.tab === 'info' ? 'active' : ''}" data-tab="info">Информация</button>
     </div>`;
 
-  app.innerHTML = `${tabs}${state.tab === 'info' ? renderInfo() : renderGrades()}`;
+  app.innerHTML = `${tabs}${state.tab === 'info' ? renderInfo() : renderGrades(state.tab === 'active')}`;
 }
 
 function renderInfo() {
@@ -186,7 +187,7 @@ function renderInfo() {
   </div>`;
 }
 
-function renderGrades() {
+function renderGrades(activeOnly = false) {
   const { student, lessons, tasksByLesson, attendance, grades } = state;
 
   if (!lessons.length) {
@@ -197,12 +198,15 @@ function renderGrades() {
   }
 
   let hasEditable = false;
-  const today = todayISO();
 
   const blocks = lessons.map((l) => {
     // Посещаемость: по умолчанию — пропуск (пока преподаватель не отметил присутствие).
     const att = attendance.get(k(l.id, student.id)) === 'present' ? 'present' : 'absent';
-    const tasks = tasksByLesson.get(l.id) || [];
+    const allTasks = tasksByLesson.get(l.id) || [];
+    // Вкладка «Активно»: только активности с включённым режимом «Активно».
+    const tasks = activeOnly ? allTasks.filter((t) => t.student_editable) : allTasks;
+
+    if (activeOnly && !tasks.length) return '';
 
     const attLabel = att === 'present'
       ? '<span class="att-label ok">вы были</span>'
@@ -211,8 +215,8 @@ function renderGrades() {
     const rows = tasks.length ? tasks.map((t) => {
       const g = grades.get(t.id);
       const val = g ? String(g.value) : '';
-      // Студент может вносить оценку только за сегодняшнюю дату.
-      const canEdit = att === 'present' && t.student_editable && !g && l.date === today;
+      // Пока оценки нет: если активность «Активно» и студент присутствовал — можно ввести один раз.
+      const canEdit = att === 'present' && t.student_editable && !g;
 
       let control = '';
 
@@ -223,8 +227,6 @@ function renderGrades() {
         control = `<span class="grade-value ${gradeClass(val)}">${esc(val)}</span>`;
       } else if (att !== 'present') {
         control = '<span class="att-label bad">пропуск</span>';
-      } else if (t.student_editable && l.date !== today) {
-        control = '<span class="muted" title="Ввод оценки доступен только в день занятия">—</span>';
       } else {
         control = '<span class="muted">—</span>';
       }
@@ -243,11 +245,18 @@ function renderGrades() {
       </div>
       ${rows}
     </div>`;
-  }).join('');
+  }).filter(Boolean).join('');
+
+  if (!blocks) {
+    return `<div class="student-page">
+      <div class="student-name-line">${esc(student.full_name)} · № ${esc(student.gradebook_no)}</div>
+      <div class="empty">Сейчас нет активных занятий для ввода оценок.<br>Все оценки — во вкладке «Все оценки».</div>
+    </div>`;
+  }
 
   return `<div class="student-page">
     <div class="student-name-line">${esc(student.full_name)} · № ${esc(student.gradebook_no)}</div>
-    ${hasEditable ? '<div class="s-hint">Нажмите на «—», чтобы выбрать оценку (только за сегодняшний день).</div>' : ''}
+    ${hasEditable ? '<div class="s-hint">Нажмите на «—», чтобы выбрать оценку (один раз).</div>' : ''}
     ${blocks}
   </div>`;
 }

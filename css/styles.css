@@ -640,7 +640,28 @@ textarea.input { resize: vertical; }
 
 .task-rows { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
 .task-row { display: flex; gap: 6px; align-items: center; }
-.task-row .input { flex: 1; }
+.task-row .input { flex: 1; min-width: 0; }
+
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.check-line input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--primary); }
+.task-active-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.task-active-toggle input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--primary); }
 
 /* ---------- Студенты (модалка) ---------- */
 
