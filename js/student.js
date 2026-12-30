@@ -194,14 +194,13 @@ function renderGrades() {
   }
 
   const blocks = lessons.map((l) => {
-    const att = attendance.get(k(l.id, student.id)) || null;
+    // Посещаемость: по умолчанию — пропуск (пока преподаватель не отметил присутствие).
+    const att = attendance.get(k(l.id, student.id)) === 'present' ? 'present' : 'absent';
     const tasks = tasksByLesson.get(l.id) || [];
 
     const attLabel = att === 'present'
       ? '<span class="att-label ok">вы присутствовали</span>'
-      : att === 'absent'
-        ? '<span class="att-label bad">пропуск</span>'
-        : '<span class="att-label muted">посещение не отмечено</span>';
+      : '<span class="att-label bad">пропуск</span>';
 
     const rows = tasks.length ? tasks.map((t) => {
       const g = grades.get(t.id);
@@ -223,7 +222,7 @@ function renderGrades() {
         note = g.source === 'student'
           ? '<div class="grade-note done">✓ внесено вами · изменить может только преподаватель</div>'
           : '<div class="grade-note teacher">оценено преподавателем</div>';
-      } else if (att === 'absent') {
+      } else if (att !== 'present') {
         control = '<span class="att-label bad">пропуск</span>';
         note = '<div class="grade-note muted">оценку может выставить преподаватель позже</div>';
       } else if (!t.student_editable) {

@@ -17,7 +17,8 @@ const state = {
   disciplines: [],
   disciplineId: null,
   data: null,
-  mobileTab: 'today', // 'today' | 'students'
+  mobileTab: 'today', // 'today' | 'date' | 'students'
+  mobileDate: todayISO(),
   mobileSearch: '',
 };
 
@@ -247,7 +248,7 @@ function renderDesktopDiscipline() {
       </div>
     </div>
     <div class="hint-line">
-      «Посещ.»: клик — присутствует ✓ → пропуск П → не отмечено.
+      «Посещ.»: по умолчанию пропуск П; клик — переключение присутствует ✓ ↔ пропуск П.
       Оценка: введите цифру 0–5 в ячейку (Enter — следующая). Клик по ФИО — карточка студента.
     </div>
     ${renderLegend()}
@@ -300,10 +301,11 @@ function renderTable() {
   const rows = students.map((s) => {
     const cells = lessons.map((l) => {
       const tasks = tasksByLesson.get(l.id) || [];
-      const att = attendance.get(k(l.id, s.id)) || '';
-      const attCls = att === 'present' ? 'att-present' : att === 'absent' ? 'att-absent' : 'att-none';
-      const attText = att === 'present' ? '✓' : att === 'absent' ? 'П' : '';
-      let html = `<td class="att-cell ${attCls}" data-att-lesson="${l.id}" data-att-student="${s.id}" title="Клик: присутствует → пропуск → не отмечено">${attText}</td>`;
+      // Посещаемость: два состояния; по умолчанию (нет записи) — пропуск.
+      const att = attendance.get(k(l.id, s.id)) === 'present' ? 'present' : 'absent';
+      const attCls = att === 'present' ? 'att-present' : 'att-absent';
+      const attText = att === 'present' ? '✓' : 'П';
+      let html = `<td class="att-cell ${attCls}" data-att-lesson="${l.id}" data-att-student="${s.id}" title="Клик: присутствует ✓ ↔ пропуск П (по умолчанию — пропуск)">${attText}</td>`;
       for (const t of tasks) {
         const g = grades.get(k(t.id, s.id));
         const val = g ? String(g.value) : '';
@@ -339,88 +341,105 @@ function renderTable() {
 }
 
 function renderMobileToday() {
-  const { discipline, students, lessons, tasksByLesson, attendance, grades } = state.data;
-  const today = todayISO();
-  const lesson = lessons.find((l) => l.date === today) || null;
-  const tasks = lesson ? (tasksByLesson.get(lesson.id) || []) : [];
+  const { discipline } = state.data;
 
   const options = state.disciplines
     .filter((d) => !d.archived || d.id === discipline.id)
     .map((d) => `<option value="${d.id}" ${d.id === discipline.id ? 'selected' : ''}>${esc(d.title)}${d.archived ? ' (архив)' : ''}</option>`)
     .join('');
 
-  let contentHtml;
-
-  if (!lesson) {
-    contentHtml = `
-      <div class="m-card">
-        <div class="m-card-title">Сегодня, ${formatDateRu(today)}</div>
-        <p class="muted">Занятия на сегодня ещё нет.</p>
-        <button class="btn btn-primary btn-block" data-action="new-lesson-today">+ Добавить занятие на сегодня</button>
-      </div>`;
-  } else {
-    const chips = tasks.length
-      ? tasks.map((t) => `<span class="chip">${esc(t.title)}</span>`).join('')
-      : '<span class="muted">Активностей пока нет</span>';
-
-    const studentCards = students.length ? students.map((s) => {
-      const att = attendance.get(k(lesson.id, s.id)) || null;
-      const gradeRows = tasks.length ? tasks.map((t) => {
-        const g = grades.get(k(t.id, s.id));
-        const cur = g ? String(g.value) : '';
-        const buttons = [0, 1, 2, 3, 4, 5]
-          .map((v) => `<button class="gp-btn ${cur === String(v) ? 'active' : ''}" data-grade-btn="${v}" data-task="${t.id}" data-student="${s.id}">${v}</button>`)
-          .join('');
-        return `<div class="m-task-row">
-          <span class="m-task-title">${esc(t.title)}</span>
-          <div class="grade-picker">${buttons}</div>
-        </div>`;
-      }).join('') : '<div class="muted small">Нет активностей для оценивания.</div>';
-
-      return `<div class="m-card m-student">
-        <div class="m-student-head">
-          <button class="link-btn m-student-name" data-student-card="${s.id}">${esc(s.full_name)}</button>
-          <span class="muted small">№ ${esc(s.gradebook_no)}</span>
-        </div>
-        <div class="seg att-seg">
-          <button class="seg-btn ${att === 'present' ? 'active present' : ''}" data-att-set="present" data-lesson="${lesson.id}" data-student="${s.id}">Присутствует</button>
-          <button class="seg-btn ${att === 'absent' ? 'active absent' : ''}" data-att-set="absent" data-lesson="${lesson.id}" data-student="${s.id}">Пропуск</button>
-        </div>
-        ${gradeRows}
-      </div>`;
-    }).join('') : '<div class="empty">В дисциплине пока нет студентов (добавьте их на компьютере).</div>';
-
-    contentHtml = `
-      <div class="m-card">
-        <div class="m-card-title">Сегодня, ${formatDateRu(today)}</div>
-        <div class="chips">${chips}</div>
-        <button class="btn btn-small" data-edit-lesson="${lesson.id}">✎ Изменить активности</button>
-      </div>
-      ${studentCards}`;
-  }
-
   const tabsHtml = `
     <div class="tabs mobile-tabs">
       <button class="tab ${state.mobileTab === 'today' ? 'active' : ''}" data-m-tab="today">Сегодня</button>
+      <button class="tab ${state.mobileTab === 'date' ? 'active' : ''}" data-m-tab="date">Дата</button>
       <button class="tab ${state.mobileTab === 'students' ? 'active' : ''}" data-m-tab="students">Студенты</button>
     </div>`;
 
-  const studentsHtml = state.mobileTab === 'students' ? `
-    <div class="m-card">
-      <label class="field-label" for="m-student-search">Поиск студента</label>
-      <input id="m-student-search" class="input" type="search" data-m-student-search
-             placeholder="ФИО или номер студенческого"
-             value="${esc(state.mobileSearch)}" autocomplete="off">
-    </div>
-    <div data-m-student-list>${renderMobileStudentList()}</div>` : contentHtml;
+  let bodyHtml;
+
+  if (state.mobileTab === 'students') {
+    bodyHtml = `
+      <div class="m-card m-search-card">
+        <input id="m-student-search" class="input" type="search" data-m-student-search
+               placeholder="Поиск: ФИО или № студенческого"
+               value="${esc(state.mobileSearch)}" autocomplete="off">
+      </div>
+      <div data-m-student-list>${renderMobileStudentList()}</div>`;
+  } else if (state.mobileTab === 'date') {
+    const selected = state.mobileDate || todayISO();
+    bodyHtml = `
+      <div class="m-card m-date-card">
+        <label class="field-label" for="m-date">Дата занятия</label>
+        <input id="m-date" class="input" type="date" data-m-date value="${esc(selected)}">
+      </div>
+      ${renderMobileDay(selected, false)}`;
+  } else {
+    bodyHtml = renderMobileDay(todayISO(), true);
+  }
 
   app.innerHTML = `
     <div class="mobile-page">
-      <label class="field-label" for="m-disc-select">Дисциплина</label>
-      <select id="m-disc-select" class="input" data-mobile-disc-select>${options}</select>
+      <select id="m-disc-select" class="input m-disc-select" data-mobile-disc-select aria-label="Дисциплина">${options}</select>
+      ${bodyHtml}
       ${tabsHtml}
-      ${studentsHtml}
     </div>`;
+}
+
+function renderMobileDay(date, isToday = false) {
+  const { students, lessons, tasksByLesson, attendance, grades } = state.data;
+  const lesson = lessons.find((l) => l.date === date) || null;
+  const tasks = lesson ? (tasksByLesson.get(lesson.id) || []) : [];
+  const dateLabel = isToday ? `Сегодня, ${formatDateRu(date)}` : formatDateRu(date);
+
+  if (!lesson) {
+    return `
+      <div class="m-card">
+        <div class="m-card-title">${dateLabel}</div>
+        <p class="muted">Занятия на эту дату ещё нет.</p>
+        <button class="btn btn-primary btn-block" data-action="new-lesson-date" data-date="${date}">+ Добавить занятие</button>
+      </div>`;
+  }
+
+  const chips = tasks.length
+    ? tasks.map((t) => `<span class="chip">${esc(t.title)}</span>`).join('')
+    : '<span class="muted">Активностей пока нет</span>';
+
+  const studentCards = students.length ? students.map((s) => {
+    // Два состояния: присутствует / пропуск (по умолчанию — пропуск).
+    const att = attendance.get(k(lesson.id, s.id)) === 'present' ? 'present' : 'absent';
+    const gradeRows = tasks.length ? tasks.map((t) => {
+      const g = grades.get(k(t.id, s.id));
+      const cur = g ? String(g.value) : '';
+      const buttons = [0, 1, 2, 3, 4, 5]
+        .map((v) => `<button class="gp-btn ${cur === String(v) ? 'active' : ''}" data-grade-btn="${v}" data-task="${t.id}" data-student="${s.id}">${v}</button>`)
+        .join('');
+      return `<div class="m-task-row">
+        <span class="m-task-title">${esc(t.title)}</span>
+        <div class="grade-picker">${buttons}</div>
+      </div>`;
+    }).join('') : '<div class="muted small">Нет активностей для оценивания.</div>';
+
+    return `<div class="m-card m-student">
+      <div class="m-student-head">
+        <button class="link-btn m-student-name" data-student-card="${s.id}">${esc(s.full_name)}</button>
+        <div class="seg att-seg seg-att-inline">
+          <button class="seg-btn ${att === 'present' ? 'active present' : ''}" data-att-set="present" data-lesson="${lesson.id}" data-student="${s.id}" title="Присутствует">✓</button>
+          <button class="seg-btn ${att === 'absent' ? 'active absent' : ''}" data-att-set="absent" data-lesson="${lesson.id}" data-student="${s.id}" title="Пропуск (по умолчанию)">П</button>
+        </div>
+      </div>
+      <div class="m-student-sub">№ ${esc(s.gradebook_no)}</div>
+      ${gradeRows}
+    </div>`;
+  }).join('') : '<div class="empty">В дисциплине пока нет студентов (добавьте их на компьютере).</div>';
+
+  return `
+    <div class="m-card">
+      <div class="m-card-title">${dateLabel}</div>
+      <div class="chips">${chips}</div>
+      <button class="btn btn-small" data-edit-lesson="${lesson.id}">✎ Активности</button>
+      <div class="m-hint">По умолчанию все — пропуск (П). Отметьте ✓ присутствующих.</div>
+    </div>
+    ${studentCards}`;
 }
 
 function renderMobileStudentList() {
@@ -467,6 +486,7 @@ async function onAppClick(e) {
     if (action === 'new-discipline') { openDisciplineModal(); return; }
     if (action === 'new-lesson') { openLessonModal(null); return; }
     if (action === 'new-lesson-today') { openLessonModal(null, { date: todayISO() }); return; }
+    if (action === 'new-lesson-date') { openLessonModal(null, { date: actionEl.dataset.date || todayISO() }); return; }
     if (action === 'open-students') { openStudentsModal(); return; }
     if (action === 'open-settings') { openSettingsModal(); return; }
   }
@@ -505,6 +525,12 @@ async function onAppChange(e) {
   const sel = e.target.closest('[data-mobile-disc-select]');
   if (sel) {
     if (sel.value) location.hash = `#/teacher/d/${sel.value}`;
+    return;
+  }
+  const dateInput = e.target.closest('[data-m-date]');
+  if (dateInput) {
+    if (dateInput.value) state.mobileDate = dateInput.value;
+    render();
     return;
   }
   const input = e.target.closest('.grade-input');
@@ -595,9 +621,11 @@ async function teacherSetGrade(taskId, studentId, value) {
   });
 }
 
+// Посещаемость: только два состояния. «Пропуск» — по умолчанию (записи нет),
+// «присутствует» — запись status = 'present'.
 async function setAttendance(lessonId, studentId, status) {
   const key = k(lessonId, studentId);
-  if (!status) {
+  if (status !== 'present') {
     const { error } = await supabase.from('attendance').delete()
       .eq('lesson_id', lessonId).eq('student_id', studentId);
     if (error) throw error;
@@ -607,17 +635,17 @@ async function setAttendance(lessonId, studentId, status) {
   const { error } = await supabase.from('attendance').upsert({
     lesson_id: lessonId,
     student_id: studentId,
-    status,
+    status: 'present',
     marked_at: new Date().toISOString(),
   }, { onConflict: 'lesson_id,student_id' });
   if (error) throw error;
-  state.data.attendance.set(key, status);
+  state.data.attendance.set(key, 'present');
 }
 
 async function cycleAttendance(lessonId, studentId) {
   const key = k(lessonId, studentId);
-  const cur = state.data.attendance.get(key) || null;
-  const next = cur === null ? 'present' : cur === 'present' ? 'absent' : null;
+  const isPresent = state.data.attendance.get(key) === 'present';
+  const next = isPresent ? 'absent' : 'present';
 
   try {
     await setAttendance(lessonId, studentId, next);
@@ -625,8 +653,8 @@ async function cycleAttendance(lessonId, studentId) {
 
   const td = app.querySelector(`.att-cell[data-att-lesson="${lessonId}"][data-att-student="${studentId}"]`);
   if (td) {
-    td.className = `att-cell ${next === 'present' ? 'att-present' : next === 'absent' ? 'att-absent' : 'att-none'}`;
-    td.textContent = next === 'present' ? '✓' : next === 'absent' ? 'П' : '';
+    td.className = `att-cell ${next === 'present' ? 'att-present' : 'att-absent'}`;
+    td.textContent = next === 'present' ? '✓' : 'П';
   }
 }
 
@@ -1197,13 +1225,12 @@ function openStudentCard(studentId) {
 
     const blocks = lessons.length ? lessons.map((l) => {
       const tasks = tasksByLesson.get(l.id) || [];
-      const att = attendance.get(k(l.id, student.id)) || null;
+      const att = attendance.get(k(l.id, student.id)) === 'present' ? 'present' : 'absent';
 
       const attBtns = `
         <div class="seg att-seg seg-small">
           <button type="button" class="seg-btn ${att === 'present' ? 'active present' : ''}" data-card-att="present" data-lesson="${l.id}">✓ Присутствовал</button>
           <button type="button" class="seg-btn ${att === 'absent' ? 'active absent' : ''}" data-card-att="absent" data-lesson="${l.id}">Пропуск</button>
-          <button type="button" class="seg-btn ${att === null ? 'active' : ''}" data-card-att="" data-lesson="${l.id}">Сбросить</button>
         </div>`;
 
       const taskRows = tasks.length ? tasks.map((t) => {

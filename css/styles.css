@@ -795,24 +795,187 @@ textarea.input { resize: vertical; }
 .toast-error { background: #b91c1c; }
 .toast-hide { opacity: 0; transform: translateY(6px); }
 
-/* ---------- Адаптив ---------- */
+/* ---------- Адаптив: мобильные интерфейсы (Duolingo-стиль) ---------- */
 
 @media (max-width: 899px) {
-  .app-main { padding: 12px; }
-  .topbar { padding: 8px 12px; }
-  .topbar-user { max-width: 34vw; }
+  :root {
+    --bg: #f7f7f7;
+    --surface: #ffffff;
+    --surface-2: #f1f1f1;
+    --border: #e5e5e5;
+    --text: #3c3c3c;
+    --muted: #8f8f8f;
+    --primary: #58cc02;
+    --primary-hover: #61e002;
+    --primary-soft: #d7ffb8;
+    --danger: #ff4b4b;
+    --danger-soft: #ffdfe0;
+    --ok: #58cc02;
+    --ok-soft: #d7ffb8;
+    --warn: #ff9600;
+    --warn-soft: #fff0d5;
+    --radius: 16px;
+    --shadow: none;
+  }
 
-  .page-head { margin-bottom: 12px; }
-  .page-head h1 { font-size: 19px; }
+  body { background: var(--bg); }
+  .app-main { padding: 10px 10px 78px; }
 
-  .modal-backdrop { padding: 12px; align-items: flex-end; }
-  .modal { width: 100%; max-height: calc(100vh - 24px); border-radius: 14px; }
+  .topbar { padding: 8px 12px; border-bottom: 2px solid var(--border); background: var(--surface); }
+  .brand { color: #58cc02; font-size: 18px; font-weight: 800; }
+  .topbar-user { display: none; }
 
-  .students-add-grid { grid-template-columns: 1fr; gap: 16px; }
+  .btn {
+    padding: 9px 14px;
+    border: 2px solid var(--border);
+    border-bottom-width: 4px;
+    border-radius: 14px;
+    font-weight: 800;
+    font-size: 14px;
+  }
+  .btn:active { transform: translateY(2px); border-bottom-width: 2px; }
+  .btn-primary { background: #58cc02; border-color: #58cc02; border-bottom-color: #46a302; color: #fff; }
+  .btn-primary:hover { background: #61e002; border-color: #61e002; border-bottom-color: #46a302; }
+  .btn-ghost { border-color: transparent; }
+  .btn-danger { background: #ff4b4b; border-color: #ff4b4b; border-bottom-color: #d33131; color: #fff; }
+  .btn-danger-soft { background: #ffdfe0; border-color: #ffdfe0; border-bottom-color: #f7b6b8; color: #d33131; }
+  .btn-small { padding: 6px 10px; font-size: 12px; border-radius: 12px; }
+  .icon-btn { width: 28px; height: 28px; border: 2px solid var(--border); background: var(--surface); }
 
-  .info-row { grid-template-columns: 1fr; gap: 2px; }
+  .field-label { font-size: 12px; font-weight: 700; }
+  .input {
+    border: 2px solid var(--border);
+    border-radius: 12px;
+    font-size: 16px;
+    padding: 9px 11px;
+    background: var(--surface);
+  }
+  .input:focus { border-color: #58cc02; box-shadow: 0 0 0 3px #d7ffb8; }
 
-  .card-grade-input { width: 52px; height: 40px; font-size: 16px; }
-  .btn { padding: 9px 14px; }
-  .gp-btn { padding: 10px 0; font-size: 16px; }
+  /* Карточки */
+  .m-card, .lesson-card, .info-card, .empty {
+    border: 2px solid var(--border);
+    border-bottom-width: 4px;
+    border-radius: 16px;
+    box-shadow: none;
+    background: var(--surface);
+  }
+  .m-card { padding: 8px 10px; margin-bottom: 8px; }
+  .m-card-title { font-size: 14px; font-weight: 800; margin-bottom: 4px; }
+  .m-hint { margin-top: 6px; font-size: 11px; color: var(--muted); }
+  .m-student-head { margin-bottom: 2px; gap: 6px; }
+  .m-student-name { font-size: 14px; font-weight: 800; color: var(--text); }
+  .m-student-sub { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+  .m-task-row { margin-top: 6px; }
+  .m-task-title { font-size: 11px; margin-bottom: 3px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; }
+  .chips { margin-bottom: 6px; gap: 4px; }
+  .chip { background: #f1f1f1; border-radius: 10px; font-size: 12px; padding: 3px 8px; font-weight: 700; }
+  .mobile-title { font-size: 20px; font-weight: 800; }
+  .mobile-page { padding-bottom: 4px; }
+  .m-disc-select { margin-bottom: 8px; font-weight: 700; }
+  .m-search-card, .m-date-card { padding: 8px 10px; }
+  .m-date-card .field-label { margin-top: 0; }
+  .m-student-row { padding: 10px 12px; }
+  .m-student-row .m-student-name { font-size: 14px; }
+
+  /* Кнопки выбора оценки 0–5 */
+  .grade-picker { gap: 4px; }
+  .gp-btn {
+    padding: 5px 0;
+    min-height: 32px;
+    border: 2px solid var(--border);
+    border-bottom-width: 4px;
+    border-radius: 12px;
+    font-size: 14px;
+    font-weight: 800;
+    background: var(--surface);
+    color: var(--text);
+  }
+  .gp-btn:active { transform: translateY(2px); border-bottom-width: 2px; }
+  .gp-btn.active { background: #58cc02; border-color: #58cc02; border-bottom-color: #46a302; color: #fff; }
+  .gp-btn.active[data-grade-btn="5"], .gp-btn.active[data-st-grade="5"] { background: #58cc02; border-color: #58cc02; border-bottom-color: #46a302; color: #fff; }
+  .gp-btn.active[data-grade-btn="4"], .gp-btn.active[data-st-grade="4"] { background: #1cb0f6; border-color: #1cb0f6; border-bottom-color: #1899d6; color: #fff; }
+  .gp-btn.active[data-grade-btn="3"], .gp-btn.active[data-st-grade="3"] { background: #ffc800; border-color: #ffc800; border-bottom-color: #e6b400; color: #7a5b00; }
+  .gp-btn.active[data-grade-btn="2"], .gp-btn.active[data-st-grade="2"] { background: #ff9600; border-color: #ff9600; border-bottom-color: #e08600; color: #fff; }
+  .gp-btn.active[data-grade-btn="1"], .gp-btn.active[data-st-grade="1"] { background: #ff6b6b; border-color: #ff6b6b; border-bottom-color: #e05555; color: #fff; }
+  .gp-btn.active[data-grade-btn="0"], .gp-btn.active[data-st-grade="0"] { background: #ff4b4b; border-color: #ff4b4b; border-bottom-color: #d33131; color: #fff; }
+
+  /* Посещаемость: компактный переключатель ✓ / П */
+  .att-seg {
+    display: inline-flex;
+    flex: 0 0 auto;
+    background: #f1f1f1;
+    border: 2px solid var(--border);
+    border-radius: 12px;
+    padding: 1px;
+  }
+  .att-seg .seg-btn { padding: 4px 10px; min-width: 34px; font-weight: 800; font-size: 13px; border-radius: 9px; }
+  .seg-att-inline { margin-left: auto; }
+  .seg-btn.active.present { background: #d7ffb8; color: #3f8f00; }
+  .seg-btn.active.absent { background: #ffdfe0; color: #d33131; }
+
+  /* Нижняя навигация */
+  .mobile-tabs, .student-tabs {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    margin: 0;
+    max-width: none;
+    display: flex;
+    gap: 4px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-top: 2px solid var(--border);
+    border-bottom: none;
+  }
+  .mobile-tabs .tab, .student-tabs .tab {
+    flex: 1;
+    padding: 10px 6px;
+    border: none;
+    border-radius: 14px;
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--muted);
+  }
+  .mobile-tabs .tab.active, .student-tabs .tab.active {
+    background: #d7ffb8;
+    color: #3f8f00;
+    border-bottom-color: transparent;
+  }
+
+  /* Студент */
+  .student-page { padding-bottom: 4px; }
+  .student-name-line { font-size: 12px; margin-bottom: 8px; }
+  .lesson-card { padding: 10px 12px; margin-bottom: 8px; }
+  .lesson-card-head strong { font-size: 15px; }
+  .att-label { font-size: 11px; font-weight: 700; padding: 2px 8px; }
+  .att-label.ok { background: #d7ffb8; color: #3f8f00; }
+  .att-label.bad { background: #ffdfe0; color: #d33131; }
+  .s-task-row { padding: 8px 0 2px; margin-top: 6px; }
+  .s-task-title { font-size: 14px; font-weight: 700; }
+  .s-task-control { flex: 1 1 100%; min-width: 0; }
+  .grade-value { font-size: 24px; font-weight: 800; border-radius: 12px; padding: 3px 14px; }
+  .grade-value.g-5 { background: #d7ffb8; color: #3f8f00; }
+  .grade-value.g-4 { background: #d7f0ff; color: #0a7fb5; }
+  .grade-value.g-3 { background: #fff3c4; color: #8a6a00; }
+  .grade-value.g-2 { background: #ffe4c4; color: #b35a00; }
+  .grade-value.g-1 { background: #ffdfe0; color: #d33131; }
+  .grade-value.g-0 { background: #ffc9cb; color: #a81f1f; }
+  .grade-note { font-size: 11px; font-weight: 600; }
+
+  .info-card { padding: 4px 14px; }
+  .info-row { grid-template-columns: 1fr; gap: 2px; padding: 10px 0; }
+  .info-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; }
+
+  /* Модальные окна */
+  .modal-backdrop { padding: 10px; align-items: flex-end; }
+  .modal { width: 100%; max-height: calc(100vh - 20px); border: 2px solid var(--border); border-radius: 20px 20px 0 0; }
+  .modal-head { padding: 12px 14px; border-bottom: 2px solid var(--border); }
+  .modal-body { padding: 12px 14px; }
+  .modal-actions:not(.modal-actions-split) .btn { flex: 1; }
+
+  .students-add-grid { grid-template-columns: 1fr; gap: 14px; }
+  .card-grade-input { width: 52px; height: 40px; font-size: 16px; border-radius: 12px; }
 }

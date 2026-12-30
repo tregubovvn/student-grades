@@ -78,7 +78,8 @@ create table tasks (
 
 create index tasks_lesson_idx on tasks (lesson_id);
 
--- Посещаемость: present | absent («пропуск»).
+-- Посещаемость: status = 'present' — студент присутствовал;
+-- отсутствие записи означает «пропуск» (состояние по умолчанию).
 create table attendance (
   lesson_id uuid not null references lessons(id) on delete cascade,
   student_id uuid not null references students(id) on delete cascade,
