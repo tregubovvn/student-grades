@@ -1,10 +1,10 @@
-import { supabase } from './supabase.js?v=2026123010';
-import { requireTeacher, logout } from './auth.js?v=2026123010';
+import { supabase } from './supabase.js?v=2026123011';
+import { requireTeacher, logout } from './auth.js?v=2026123011';
 import {
   esc, toast, showError, openModal, confirmAction,
   formatDateRu, todayISO, copyText, gradeClass,
   openGradePicker,
-} from './ui.js?v=2026123010';
+} from './ui.js?v=2026123011';
 
 const MOBILE_BP = '(max-width: 899px)';
 const LS_DISC = 'sg_teacher_discipline';
@@ -374,7 +374,7 @@ function renderMobileToday() {
     bodyHtml = `
       <div class="m-card m-search-card">
         <input id="m-student-search" class="input" type="search" data-m-student-search
-               placeholder="Поиск: ФИО или № студенческого"
+               placeholder="Поиск: ФИО или код входа"
                value="${esc(state.mobileSearch)}" autocomplete="off">
       </div>
       <div data-m-student-list>${renderMobileStudentList()}</div>`;
@@ -537,7 +537,7 @@ function renderMobileStudentList() {
   const filtered = q
     ? students.filter((s) =>
       String(s.full_name).toLowerCase().includes(q) ||
-      String(s.gradebook_no).toLowerCase().includes(q))
+      String(s.access_code).toLowerCase().includes(q))
     : students;
 
   if (!filtered.length) {
@@ -548,7 +548,7 @@ function renderMobileStudentList() {
     <button type="button" class="m-card m-student-row" data-student-card="${s.id}">
       <span class="m-student-row-main">
         <span class="m-student-name">${esc(s.full_name)}</span>
-        <span class="muted small">№ ${esc(s.gradebook_no)}</span>
+        <span class="muted small">Код входа: <span class="code">${esc(s.access_code)}</span></span>
       </span>
       <span class="m-student-row-arrow">→</span>
     </button>`).join('');
