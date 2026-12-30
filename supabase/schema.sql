@@ -99,6 +99,7 @@ create table grades (
   value text check (value in ('0', '1', '2', '3', '4', '5')),
   source text check (source in ('teacher', 'student')),
   student_submitted_at timestamptz,  -- когда студент внёс (справочно)
+  verified_at timestamptz,            -- когда преподаватель проверил оценку, внесённую студентом
   edited_by uuid references auth.users(id),
   updated_at timestamptz not null default now(),
   primary key (task_id, student_id)

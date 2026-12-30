@@ -1,10 +1,10 @@
-import { supabase } from './supabase.js?v=2026123008';
-import { requireTeacher, logout } from './auth.js?v=2026123008';
+import { supabase } from './supabase.js?v=2026123009';
+import { requireTeacher, logout } from './auth.js?v=2026123009';
 import {
   esc, toast, showError, openModal, confirmAction,
   formatDateRu, todayISO, copyText, gradeClass,
   openGradePicker,
-} from './ui.js?v=2026123008';
+} from './ui.js?v=2026123009';
 
 const MOBILE_BP = '(max-width: 899px)';
 const LS_DISC = 'sg_teacher_discipline';
@@ -294,6 +294,7 @@ function renderTable() {
     return `<th colspan="${1 + tasks.length}" class="lesson-th">
       <div class="lesson-th-inner">
         <span class="lesson-date">${formatDateRu(l.date)}</span>
+        ${l.topic ? `<span class="lesson-topic" title="${esc(l.topic)}">${esc(l.topic)}</span>` : ''}
         <button class="icon-btn" data-edit-lesson="${l.id}" title="Редактировать занятие">✎</button>
       </div>
     </th>`;
@@ -399,64 +400,82 @@ function renderMobileToday() {
     </div>`;
 }
 
+function hasUnverifiedStudentGrades(studentId, lessonId) {
+  const tasks = state.data.tasksByLesson.get(lessonId) || [];
+  return tasks.some((t) => {
+    const g = state.data.grades.get(k(t.id, studentId));
+    return g && g.source === 'student' && !g.verified_at;
+  });
+}
+
 function renderMobileDay(date, isToday = false) {
   const { students, lessons, tasksByLesson, attendance, grades } = state.data;
-  const lesson = lessons.find((l) => l.date === date) || null;
-  const tasks = lesson ? (tasksByLesson.get(lesson.id) || []) : [];
   const dateLabel = isToday ? `Сегодня, ${formatDateRu(date)}` : formatDateRu(date);
+  const dayLessons = lessons.filter((l) => l.date === date);
 
-  if (!lesson) {
-    return `
-      <div class="m-card">
-        <div class="m-card-title">${dateLabel}</div>
-        <p class="muted">Занятия на эту дату ещё нет.</p>
-        <button class="btn btn-primary btn-block" data-action="new-lesson-date" data-date="${date}">+ Добавить занятие</button>
-      </div>`;
-  }
-
-  const chips = tasks.length
-    ? tasks.map((t) => `<span class="chip">${esc(t.title)} <span class="task-code">${esc(t.code || '')}</span></span>`).join('')
-    : '<span class="muted">Активностей пока нет</span>';
-
-  const taskCols = tasks.length;
-  const gridHead = taskCols ? `
-    <div class="m-grid-head" style="--task-cols:${taskCols}">
-      <span class="mg-name">Студент</span>
-      ${tasks.map((t) => `<span class="mg-task" title="${esc(t.title)} · код ${esc(t.code || '')}">${esc(t.title)}<span class="mg-code">${esc(t.code || '')}</span></span>`).join('')}
-      <span class="mg-att">Пос.</span>
-    </div>` : '';
-
-  const studentRows = students.length ? students.map((s) => {
-    // Два состояния: присутствует / пропуск (по умолчанию — пропуск).
-    const att = attendance.get(k(lesson.id, s.id)) === 'present' ? 'present' : 'absent';
-    const gradeChips = tasks.map((t) => {
-      const g = grades.get(k(t.id, s.id));
-      const val = g ? String(g.value) : '';
-      return `<button type="button" class="grade-chip ${gradeClass(val)}" data-grade-chip data-task="${t.id}" data-student="${s.id}"
-        title="${esc(t.title)} — нажмите, чтобы выбрать оценку">${val || '—'}</button>`;
-    }).join('');
-
-    return `<div class="m-card m-grid-row" style="--task-cols:${taskCols}">
-      <button class="link-btn mgr-name" data-student-card="${s.id}" title="${esc(s.full_name)} · № ${esc(s.gradebook_no)}">${esc(s.full_name)}</button>
-      ${gradeChips}
-      <div class="seg att-seg att-mini">
-        <button class="seg-btn ${att === 'present' ? 'active present' : ''}" data-att-set="present" data-lesson="${lesson.id}" data-student="${s.id}" title="Присутствует">✓</button>
-        <button class="seg-btn ${att === 'absent' ? 'active absent' : ''}" data-att-set="absent" data-lesson="${lesson.id}" data-student="${s.id}" title="Пропуск (по умолчанию)">П</button>
-      </div>
-    </div>`;
-  }).join('') : '<div class="empty">В дисциплине пока нет студентов (добавьте их на компьютере).</div>';
-
-  return `
+  const headCard = `
     <div class="m-card m-day-head">
       <div class="m-day-top">
         <span class="m-card-title">${dateLabel}</span>
-        <button class="btn btn-small" data-edit-lesson="${lesson.id}" title="Изменить активности">✎</button>
+        <button class="btn btn-small" data-action="new-lesson-date" data-date="${date}">+ Занятие</button>
       </div>
-      <div class="chips">${chips}</div>
       <div class="m-hint">Нажмите на оценку — выберите из списка. По умолчанию пропуск (П).</div>
-    </div>
-    ${gridHead}
-    ${studentRows}`;
+      <div class="m-hint m-hint-warn">Оранжевое имя — есть непроверенные оценки студента; нажмите, чтобы зафиксировать.</div>
+    </div>`;
+
+  if (!dayLessons.length) {
+    return `${headCard}
+      <div class="m-card"><div class="muted">Занятий на эту дату ещё нет.</div></div>`;
+  }
+
+  const blocks = dayLessons.map((lesson) => {
+    const tasks = tasksByLesson.get(lesson.id) || [];
+    const taskCols = tasks.length;
+
+    const gridHead = taskCols ? `
+      <div class="m-grid-head" style="--task-cols:${taskCols}">
+        <span class="mg-name">Студент</span>
+        ${tasks.map((t) => `<span class="mg-task" title="${esc(t.title)} · код ${esc(t.code || '')}">${esc(t.title)}<span class="mg-code">${esc(t.code || '')}</span></span>`).join('')}
+        <span class="mg-att">Пос.</span>
+      </div>` : '';
+
+    const studentRows = students.length ? students.map((s) => {
+      // Два состояния: присутствует / пропуск (по умолчанию — пропуск).
+      const att = attendance.get(k(lesson.id, s.id)) === 'present' ? 'present' : 'absent';
+      const unverified = hasUnverifiedStudentGrades(s.id, lesson.id);
+
+      const gradeChips = tasks.map((t) => {
+        const g = grades.get(k(t.id, s.id));
+        const val = g ? String(g.value) : '';
+        return `<button type="button" class="grade-chip ${gradeClass(val)}" data-grade-chip data-task="${t.id}" data-student="${s.id}"
+          title="${esc(t.title)} — нажмите, чтобы выбрать оценку">${val || '—'}</button>`;
+      }).join('');
+
+      return `<div class="m-card m-grid-row" style="--task-cols:${taskCols}">
+        <button class="link-btn mgr-name ${unverified ? 'unverified' : ''}" data-m-student-open="${s.id}" data-m-lesson="${lesson.id}"
+          title="${esc(s.full_name)} · № ${esc(s.gradebook_no)}${unverified ? ' — есть непроверенные оценки' : ''}">${esc(s.full_name)}</button>
+        ${gradeChips}
+        <div class="seg att-seg att-mini">
+          <button class="seg-btn ${att === 'present' ? 'active present' : ''}" data-att-set="present" data-lesson="${lesson.id}" data-student="${s.id}" title="Присутствует">✓</button>
+          <button class="seg-btn ${att === 'absent' ? 'active absent' : ''}" data-att-set="absent" data-lesson="${lesson.id}" data-student="${s.id}" title="Пропуск (по умолчанию)">П</button>
+        </div>
+      </div>`;
+    }).join('') : '<div class="empty">В дисциплине пока нет студентов (добавьте их на компьютере).</div>';
+
+    return `<div class="m-lesson-block">
+      <div class="m-card m-lesson-head">
+        <div class="m-day-top">
+          <span class="m-card-title">${esc(lesson.topic || 'Занятие')}</span>
+          <button class="btn btn-small" data-edit-lesson="${lesson.id}" title="Изменить занятие">✎</button>
+        </div>
+        ${tasks.length ? '' : '<div class="m-hint">Активностей пока нет — добавьте в ✎</div>'}
+      </div>
+      ${gridHead}
+      ${studentRows}
+    </div>`;
+  }).join('');
+
+  return `${headCard}${blocks}`;
 }
 
 function renderMobileActivityTab() {
@@ -485,7 +504,7 @@ function renderMobileActivityTab() {
             <span class="m-card-title">${esc(task.title)}</span>
             <span class="code-chip">${esc(task.code)}</span>
           </div>
-          <div class="m-hint">${esc(discipline.title)}${lesson ? ` · ${formatDateRu(lesson.date)}` : ''}</div>
+          <div class="m-hint">${esc(discipline.title)}${lesson ? ` · ${formatDateRu(lesson.date)}${lesson.topic ? ` · ${esc(lesson.topic)}` : ''}` : ''}</div>
           <div class="m-hint">Нажмите на оценку — выберите из списка.</div>
         </div>
         <div class="m-grid-head m-activity-head">
@@ -543,6 +562,10 @@ async function onAppClick(e) {
   const mTab = e.target.closest('[data-m-tab]');
   if (mTab) {
     state.mobileTab = mTab.dataset.mTab;
+    // Обновим данные при переходе на вкладку — чтобы видеть свежие оценки студентов
+    if (state.disciplineId) {
+      try { await reloadDiscipline(); } catch { /* покажем старые данные */ }
+    }
     render();
     return;
   }
@@ -561,6 +584,12 @@ async function onAppClick(e) {
 
   const editLessonBtn = e.target.closest('[data-edit-lesson]');
   if (editLessonBtn) { openLessonModal(editLessonBtn.dataset.editLesson); return; }
+
+  const mStudentBtn = e.target.closest('[data-m-student-open]');
+  if (mStudentBtn) {
+    await openStudentFromMobileRow(mStudentBtn.dataset.mStudentOpen, mStudentBtn.dataset.mLesson);
+    return;
+  }
 
   const cardBtn = e.target.closest('[data-student-card]');
   if (cardBtn) { openStudentCard(cardBtn.dataset.studentCard); return; }
@@ -598,6 +627,40 @@ async function onGradeChipTap(chip) {
     await teacherSetGrade(taskId, studentId, picked);
   } catch (err) { showError(err); return; }
   render();
+}
+
+// Нажатие на ФИО студента на вкладках «Сегодня»/«Дата»:
+// фиксируем (проверяем) оценки, которые студент внёс самостоятельно, и открываем карточку.
+async function openStudentFromMobileRow(studentId, lessonId) {
+  const tasks = state.data.tasksByLesson.get(lessonId) || [];
+  const unverified = tasks.filter((t) => {
+    const g = state.data.grades.get(k(t.id, studentId));
+    return g && g.source === 'student' && !g.verified_at;
+  });
+
+  if (unverified.length) {
+    const nowIso = new Date().toISOString();
+    const taskIds = unverified.map((t) => t.id);
+    try {
+      const { error } = await supabase.from('grades')
+        .update({ verified_at: nowIso })
+        .eq('student_id', studentId)
+        .in('task_id', taskIds)
+        .eq('source', 'student')
+        .is('verified_at', null);
+      if (error) throw error;
+    } catch (err) { showError(err); return; }
+
+    for (const t of unverified) {
+      const key = k(t.id, studentId);
+      const g = state.data.grades.get(key);
+      if (g) state.data.grades.set(key, { ...g, verified_at: nowIso, source: 'teacher' });
+    }
+    toast('Оценки студента зафиксированы', 'ok');
+    render();
+  }
+
+  openStudentCard(studentId);
 }
 
 async function openActivityByCode() {
@@ -936,8 +999,8 @@ function openLessonModal(lessonId = null, defaults = {}) {
         <label class="field"><span>Дата *</span>
           <input class="input" type="date" name="date" required
                  value="${esc(existingLesson ? existingLesson.date : (defaults.date || todayISO()))}"></label>
-        <label class="field field-grow"><span>Тема (необязательно)</span>
-          <input class="input" name="topic" maxlength="300"
+        <label class="field field-grow"><span>Тема занятия *</span>
+          <input class="input" name="topic" required maxlength="300" placeholder="Например: Лекция, Практика"
                  value="${esc(existingLesson && existingLesson.topic ? existingLesson.topic : '')}"></label>
       </div>
       <div class="field">
@@ -992,6 +1055,7 @@ function openLessonModal(lessonId = null, defaults = {}) {
     const date = String(fd.get('date') || '').trim();
     const topic = String(fd.get('topic') || '').trim();
     if (!date) { toast('Укажите дату', 'error'); return; }
+    if (!topic) { toast('Укажите тему занятия', 'error'); return; }
 
     const cleanRows = rows
       .map((r) => ({ id: r.id, title: String(r.title || '').trim() }))
@@ -1366,6 +1430,7 @@ function openStudentCard(studentId) {
       const taskRows = tasks.length ? tasks.map((t) => {
         const g = grades.get(k(t.id, student.id));
         const val = g ? String(g.value) : '';
+        const unverified = g && g.source === 'student' && !g.verified_at;
 
         const gradeControl = isMobile()
           ? `<button type="button" class="grade-chip card-grade-chip ${gradeClass(val)}" data-card-grade-chip data-task="${t.id}" title="Нажмите, чтобы выбрать оценку">${val || '—'}</button>`
@@ -1374,7 +1439,7 @@ function openStudentCard(studentId) {
 
         return `<div class="card-task-row">
           <span class="card-task-title">${esc(t.title)} <span class="task-code">${esc(t.code || '')}</span>${t.student_editable ? '' : ' <span class="muted small">(студентам нельзя)</span>'}</span>
-          <span class="card-task-controls">${gradeControl}</span>
+          <span class="card-task-controls">${gradeControl}${unverified ? ' <span class="tag tag-warn">не проверено</span>' : ''}</span>
         </div>`;
       }).join('') : '<div class="muted small">Активностей нет</div>';
 

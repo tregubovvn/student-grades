@@ -67,4 +67,5 @@ python -m http.server 8000
 
 > **Если схема уже применена ранее:** выполните в Supabase SQL Editor миграции по порядку:
 > 1. `supabase/migrations/2026-12-30_disable_student_grade_editing.sql` — убирает возможность студента изменять уже внесённую оценку;
-> 2. `supabase/migrations/2026-12-30_activity_codes_and_today_only.sql` — добавляет 3-значные коды активностям и разрешает студенту ввод только за сегодняшнюю дату.
+> 2. `supabase/migrations/2026-12-30_activity_codes_and_today_only.sql` — добавляет 3-значные коды активностям и разрешает студенту ввод только за сегодняшнюю дату;
+> 3. `supabase/migrations/2026-12-30_grade_verification.sql` — добавляет отметку проверки преподавателем оценок, внесённых студентом (`grades.verified_at`).
