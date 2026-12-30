@@ -1,4 +1,4 @@
-import { supabase } from './supabase.js?v=2026123007';
+import { supabase } from './supabase.js?v=2026123008';
 
 export async function getSession() {
   const { data } = await supabase.auth.getSession();

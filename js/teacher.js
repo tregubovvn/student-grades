@@ -1,10 +1,10 @@
-import { supabase } from './supabase.js?v=2026123007';
-import { requireTeacher, logout } from './auth.js?v=2026123007';
+import { supabase } from './supabase.js?v=2026123008';
+import { requireTeacher, logout } from './auth.js?v=2026123008';
 import {
   esc, toast, showError, openModal, confirmAction,
   formatDateRu, todayISO, copyText, gradeClass,
   openGradePicker,
-} from './ui.js?v=2026123007';
+} from './ui.js?v=2026123008';
 
 const MOBILE_BP = '(max-width: 899px)';
 const LS_DISC = 'sg_teacher_discipline';
@@ -45,10 +45,19 @@ export async function initTeacherApp(appEl) {
   app.addEventListener('keydown', onAppKeydown);
   window.addEventListener('hashchange', onRoute);
 
+  // Перерисовываем только при смене раскладки desktop ↔ mobile.
+  // Изменение высоты окна из-за экранной клавиатуры (или адресной строки)
+  // не должно пересоздавать DOM — иначе поле ввода теряет фокус и клавиатура закрывается.
+  let lastMobile = isMobile();
   let resizeTimer = null;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { render(); }, 150);
+    resizeTimer = setTimeout(() => {
+      const nowMobile = isMobile();
+      if (nowMobile === lastMobile) return;
+      lastMobile = nowMobile;
+      render();
+    }, 150);
   });
 
   await loadDisciplines();

@@ -1,9 +1,9 @@
-import { supabase } from './supabase.js?v=2026123007';
-import { logout } from './auth.js?v=2026123007';
+import { supabase } from './supabase.js?v=2026123008';
+import { logout } from './auth.js?v=2026123008';
 import {
   esc, toast, showError, formatDateRu, gradeClass, todayISO,
   openGradePicker,
-} from './ui.js?v=2026123007';
+} from './ui.js?v=2026123008';
 
 const LS_STUDENT = 'sg_student_id';
 const k = (...parts) => parts.join(':');
