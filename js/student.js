@@ -1,9 +1,9 @@
-import { supabase } from './supabase.js?v=2026123013';
-import { logout } from './auth.js?v=2026123013';
+import { supabase } from './supabase.js?v=2026123014';
+import { logout } from './auth.js?v=2026123014';
 import {
   esc, toast, showError, formatDateRu, gradeClass,
   openGradePicker,
-} from './ui.js?v=2026123013';
+} from './ui.js?v=2026123014';
 
 const LS_STUDENT = 'sg_student_id';
 const k = (...parts) => parts.join(':');
@@ -203,8 +203,11 @@ function renderGrades(activeOnly = false) {
     // Посещаемость: по умолчанию — пропуск (пока преподаватель не отметил присутствие).
     const att = attendance.get(k(l.id, student.id)) === 'present' ? 'present' : 'absent';
     const allTasks = tasksByLesson.get(l.id) || [];
-    // Вкладка «Активно»: только активности с включённым режимом «Активно».
-    const tasks = activeOnly ? allTasks.filter((t) => t.student_editable) : allTasks;
+    // Вкладка «Активно»: только активности, где студент ещё может выбрать оценку
+    // (режим «Активно», присутствовал, оценки ещё нет). После выбора — скрываются.
+    const tasks = activeOnly
+      ? allTasks.filter((t) => t.student_editable && att === 'present' && !grades.get(t.id))
+      : allTasks;
 
     if (activeOnly && !tasks.length) return '';
 
@@ -250,7 +253,7 @@ function renderGrades(activeOnly = false) {
   if (!blocks) {
     return `<div class="student-page">
       <div class="student-name-line">${esc(student.full_name)} · № ${esc(student.gradebook_no)}</div>
-      <div class="empty">Сейчас нет активных занятий для ввода оценок.<br>Все оценки — во вкладке «Все оценки».</div>
+      <div class="empty">Сейчас нет активностей, где можно выбрать оценку.<br>Все оценки — во вкладке «Все оценки».</div>
     </div>`;
   }
 
