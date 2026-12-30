@@ -1,10 +1,10 @@
-import { supabase } from './supabase.js?v=2026123005';
-import { requireTeacher, logout } from './auth.js?v=2026123005';
+import { supabase } from './supabase.js?v=2026123006';
+import { requireTeacher, logout } from './auth.js?v=2026123006';
 import {
   esc, toast, showError, openModal, confirmAction,
   formatDateRu, todayISO, copyText, gradeClass,
   openGradePicker,
-} from './ui.js?v=2026123005';
+} from './ui.js?v=2026123006';
 
 const MOBILE_BP = '(max-width: 899px)';
 const LS_DISC = 'sg_teacher_discipline';
@@ -18,9 +18,10 @@ const state = {
   disciplines: [],
   disciplineId: null,
   data: null,
-  mobileTab: 'today', // 'today' | 'date' | 'students'
+  mobileTab: 'today', // 'today' | 'date' | 'students' | 'activity'
   mobileDate: todayISO(),
   mobileSearch: '',
+  activityCode: '',
 };
 
 const isMobile = () => window.matchMedia(MOBILE_BP).matches;
@@ -293,7 +294,10 @@ function renderTable() {
     const tasks = tasksByLesson.get(l.id) || [];
     const attTh = '<th class="att-th">Посещ.</th>';
     const taskThs = tasks.map((t) =>
-      `<th class="task-th" title="${esc(t.title)}${t.student_editable ? ' — студенты могут вносить' : ' — вносит только преподаватель'}">${esc(t.title)}${t.student_editable ? ' <span class="task-flag" title="Студенты могут вносить">•</span>' : ''}</th>`
+      `<th class="task-th" title="${esc(t.title)} · код ${esc(t.code || '')}${t.student_editable ? ' — студенты могут вносить' : ' — вносит только преподаватель'}">
+        <div class="task-th-title">${esc(t.title)}${t.student_editable ? ' <span class="task-flag" title="Студенты могут вносить">•</span>' : ''}</div>
+        <div class="task-code">${esc(t.code || '—')}</div>
+      </th>`
     ).join('');
     return attTh + taskThs;
   }).join('');
@@ -351,6 +355,7 @@ function renderMobileToday() {
       <button class="tab ${state.mobileTab === 'today' ? 'active' : ''}" data-m-tab="today">Сегодня</button>
       <button class="tab ${state.mobileTab === 'date' ? 'active' : ''}" data-m-tab="date">Дата</button>
       <button class="tab ${state.mobileTab === 'students' ? 'active' : ''}" data-m-tab="students">Студенты</button>
+      <button class="tab ${state.mobileTab === 'activity' ? 'active' : ''}" data-m-tab="activity">Активность</button>
     </div>`;
 
   let bodyHtml;
@@ -371,6 +376,8 @@ function renderMobileToday() {
         <input id="m-date" class="input" type="date" data-m-date value="${esc(selected)}">
       </div>
       ${renderMobileDay(selected, false)}`;
+  } else if (state.mobileTab === 'activity') {
+    bodyHtml = renderMobileActivityTab();
   } else {
     bodyHtml = renderMobileDay(todayISO(), true);
   }
@@ -399,14 +406,14 @@ function renderMobileDay(date, isToday = false) {
   }
 
   const chips = tasks.length
-    ? tasks.map((t) => `<span class="chip">${esc(t.title)}</span>`).join('')
+    ? tasks.map((t) => `<span class="chip">${esc(t.title)} <span class="task-code">${esc(t.code || '')}</span></span>`).join('')
     : '<span class="muted">Активностей пока нет</span>';
 
   const taskCols = tasks.length;
   const gridHead = taskCols ? `
     <div class="m-grid-head" style="--task-cols:${taskCols}">
       <span class="mg-name">Студент</span>
-      ${tasks.map((t) => `<span class="mg-task" title="${esc(t.title)}">${esc(t.title)}</span>`).join('')}
+      ${tasks.map((t) => `<span class="mg-task" title="${esc(t.title)} · код ${esc(t.code || '')}">${esc(t.title)}<span class="mg-code">${esc(t.code || '')}</span></span>`).join('')}
       <span class="mg-att">Пос.</span>
     </div>` : '';
 
@@ -441,6 +448,55 @@ function renderMobileDay(date, isToday = false) {
     </div>
     ${gridHead}
     ${studentRows}`;
+}
+
+function renderMobileActivityTab() {
+  const { students, lessons, tasks, grades, discipline } = state.data;
+  const code = String(state.activityCode || '').trim();
+
+  let resultHtml = '';
+  if (code) {
+    const task = tasks.find((t) => t.code === code);
+    if (!task) {
+      resultHtml = `<div class="m-card"><div class="muted">Активность с кодом <b>${esc(code)}</b> не найдена.</div></div>`;
+    } else {
+      const lesson = lessons.find((l) => l.id === task.lesson_id);
+      const rows = students.length ? students.map((s) => {
+        const g = grades.get(k(task.id, s.id));
+        const val = g ? String(g.value) : '';
+        return `<div class="m-card m-activity-row">
+          <button class="link-btn mgr-name" data-student-card="${s.id}" title="${esc(s.full_name)} · № ${esc(s.gradebook_no)}">${esc(s.full_name)}</button>
+          <button type="button" class="grade-chip ${gradeClass(val)}" data-grade-chip data-task="${task.id}" data-student="${s.id}" title="Нажмите, чтобы выбрать оценку">${val || '—'}</button>
+        </div>`;
+      }).join('') : '<div class="empty">В дисциплине пока нет студентов.</div>';
+
+      resultHtml = `
+        <div class="m-card m-day-head">
+          <div class="m-day-top">
+            <span class="m-card-title">${esc(task.title)}</span>
+            <span class="code-chip">${esc(task.code)}</span>
+          </div>
+          <div class="m-hint">${esc(discipline.title)}${lesson ? ` · ${formatDateRu(lesson.date)}` : ''}</div>
+          <div class="m-hint">Нажмите на оценку — выберите из списка.</div>
+        </div>
+        <div class="m-grid-head m-activity-head">
+          <span class="mg-name">Студент</span>
+          <span class="mg-task">Оценка</span>
+        </div>
+        ${rows}`;
+    }
+  }
+
+  return `
+    <div class="m-card m-activity-search">
+      <div class="m-card-title">Активность по коду</div>
+      <div class="m-activity-form">
+        <input class="input input-code" data-m-activity-code maxlength="3" inputmode="numeric"
+               autocomplete="off" placeholder="000" value="${esc(code)}" aria-label="Код активности">
+        <button class="btn btn-primary" data-action="open-activity-by-code">Открыть</button>
+      </div>
+    </div>
+    ${resultHtml}`;
 }
 
 function renderMobileStudentList() {
@@ -490,6 +546,7 @@ async function onAppClick(e) {
     if (action === 'new-lesson-date') { openLessonModal(null, { date: actionEl.dataset.date || todayISO() }); return; }
     if (action === 'open-students') { openStudentsModal(); return; }
     if (action === 'open-settings') { openSettingsModal(); return; }
+    if (action === 'open-activity-by-code') { openActivityByCode(); return; }
   }
 
   const editLessonBtn = e.target.closest('[data-edit-lesson]');
@@ -533,10 +590,54 @@ async function onGradeChipTap(chip) {
   render();
 }
 
+async function openActivityByCode() {
+  const input = app.querySelector('[data-m-activity-code]');
+  const code = String(input ? input.value : '').replace(/\D/g, '').slice(0, 3);
+  if (code.length !== 3) {
+    toast('Введите 3-значный код активности', 'error');
+    return;
+  }
+
+  state.activityCode = code;
+
+  // Активность есть в открытой дисциплине?
+  if (state.data.tasks.some((t) => t.code === code)) {
+    render();
+    return;
+  }
+
+  // Ищем среди своих дисциплин (RLS видит только дисциплины преподавателя)
+  try {
+    const { data: task, error } = await supabase
+      .from('tasks').select('id, lesson_id').eq('code', code).maybeSingle();
+    if (error) throw error;
+
+    if (task) {
+      const { data: lesson, error: e2 } = await supabase
+        .from('lessons').select('id, discipline_id').eq('id', task.lesson_id).maybeSingle();
+      if (e2) throw e2;
+
+      if (lesson && lesson.discipline_id !== state.disciplineId) {
+        state.mobileTab = 'activity';
+        location.hash = `#/teacher/d/${lesson.discipline_id}`;
+        return; // onRoute загрузит дисциплину и отрисует вкладку «Активность»
+      }
+    }
+  } catch (err) {
+    showError(err);
+    return;
+  }
+
+  render(); // код не найден — покажем сообщение
+}
+
 async function onAppChange(e) {
   const sel = e.target.closest('[data-mobile-disc-select]');
   if (sel) {
-    if (sel.value) location.hash = `#/teacher/d/${sel.value}`;
+    if (sel.value) {
+      state.activityCode = '';
+      location.hash = `#/teacher/d/${sel.value}`;
+    }
     return;
   }
   const dateInput = e.target.closest('[data-m-date]');
@@ -550,6 +651,13 @@ async function onAppChange(e) {
 }
 
 function onAppInput(e) {
+  const codeInput = e.target.closest('[data-m-activity-code]');
+  if (codeInput) {
+    const cleaned = codeInput.value.replace(/\D/g, '').slice(0, 3);
+    if (cleaned !== codeInput.value) codeInput.value = cleaned;
+    return;
+  }
+
   const input = e.target.closest('[data-m-student-search]');
   if (!input) return;
   state.mobileSearch = input.value;
@@ -558,6 +666,12 @@ function onAppInput(e) {
 }
 
 function onAppKeydown(e) {
+  if (e.key === 'Enter' && e.target.matches('[data-m-activity-code]')) {
+    e.preventDefault();
+    openActivityByCode();
+    return;
+  }
+
   const input = e.target.closest('.grade-input');
   if (!input) return;
   if (e.key === 'Enter') {
@@ -1255,7 +1369,7 @@ function openStudentCard(studentId) {
                    inputmode="numeric" maxlength="1" value="${esc(val)}" aria-label="${esc(t.title)}">`;
 
         return `<div class="card-task-row">
-          <span class="card-task-title">${esc(t.title)}${t.student_editable ? '' : ' <span class="muted small">(студентам нельзя)</span>'}</span>
+          <span class="card-task-title">${esc(t.title)} <span class="task-code">${esc(t.code || '')}</span>${t.student_editable ? '' : ' <span class="muted small">(студентам нельзя)</span>'}</span>
           <span class="card-task-controls">${gradeControl}</span>
         </div>`;
       }).join('') : '<div class="muted small">Активностей нет</div>';

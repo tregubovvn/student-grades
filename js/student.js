@@ -1,9 +1,9 @@
-import { supabase } from './supabase.js?v=2026123005';
-import { logout } from './auth.js?v=2026123005';
+import { supabase } from './supabase.js?v=2026123006';
+import { logout } from './auth.js?v=2026123006';
 import {
-  esc, toast, showError, formatDateRu, gradeClass,
+  esc, toast, showError, formatDateRu, gradeClass, todayISO,
   openGradePicker,
-} from './ui.js?v=2026123005';
+} from './ui.js?v=2026123006';
 
 const LS_STUDENT = 'sg_student_id';
 const k = (...parts) => parts.join(':');
@@ -197,6 +197,7 @@ function renderGrades() {
   }
 
   let hasEditable = false;
+  const today = todayISO();
 
   const blocks = lessons.map((l) => {
     // Посещаемость: по умолчанию — пропуск (пока преподаватель не отметил присутствие).
@@ -210,7 +211,8 @@ function renderGrades() {
     const rows = tasks.length ? tasks.map((t) => {
       const g = grades.get(t.id);
       const val = g ? String(g.value) : '';
-      const canEdit = att === 'present' && t.student_editable && !g;
+      // Студент может вносить оценку только за сегодняшнюю дату.
+      const canEdit = att === 'present' && t.student_editable && !g && l.date === today;
 
       let control = '';
 
@@ -221,12 +223,14 @@ function renderGrades() {
         control = `<span class="grade-value ${gradeClass(val)}">${esc(val)}</span>`;
       } else if (att !== 'present') {
         control = '<span class="att-label bad">пропуск</span>';
+      } else if (t.student_editable && l.date !== today) {
+        control = '<span class="muted" title="Ввод оценки доступен только в день занятия">—</span>';
       } else {
         control = '<span class="muted">—</span>';
       }
 
       return `<div class="s-task-row">
-        <span class="s-task-title">${esc(t.title)}</span>
+        <span class="s-task-title">${esc(t.title)} <span class="task-code">${esc(t.code || '')}</span></span>
         <span class="s-task-control">${control}</span>
       </div>`;
     }).join('') : '<div class="muted small">Активностей нет</div>';
@@ -242,7 +246,7 @@ function renderGrades() {
 
   return `<div class="student-page">
     <div class="student-name-line">${esc(student.full_name)} · № ${esc(student.gradebook_no)}</div>
-    ${hasEditable ? '<div class="s-hint">Нажмите на «—», чтобы выбрать оценку из списка.</div>' : ''}
+    ${hasEditable ? '<div class="s-hint">Нажмите на «—», чтобы выбрать оценку (только за сегодняшний день).</div>' : ''}
     ${blocks}
   </div>`;
 }

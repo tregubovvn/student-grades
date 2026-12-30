@@ -66,11 +66,13 @@ create table lessons (
 
 create index lessons_discipline_idx on lessons (discipline_id);
 
--- Задания (активности) занятия: свободное название + флаг «студенты могут вносить».
+-- Задания (активности) занятия: свободное название, уникальный 3-значный код,
+-- флаг «студенты могут вносить». Код генерируется триггером tasks_assign_code.
 create table tasks (
   id uuid primary key default gen_random_uuid(),
   lesson_id uuid not null references lessons(id) on delete cascade,
   title text not null,
+  code text not null unique check (code ~ '^[0-9]{3}$'),
   position int not null default 0,
   student_editable boolean not null default true,
   created_at timestamptz not null default now()
@@ -223,8 +225,28 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- 4. Триггер: авторство, источник и однократность ввода
+-- 4. Триггеры
 -- ------------------------------------------------------------
+
+-- Уникальный 3-значный код активности (генерируется при создании задания).
+create or replace function tasks_assign_code() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare candidate text;
+begin
+  if new.code is null or new.code = '' then
+    loop
+      candidate := lpad((floor(random() * 1000))::int::text, 3, '0');
+      exit when not exists (select 1 from tasks where code = candidate);
+    end loop;
+    new.code := candidate;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger tasks_assign_code
+before insert on tasks
+for each row execute function tasks_assign_code();
 
 create or replace function grades_before_write() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -333,9 +355,9 @@ create policy grades_teacher_update on grades for update
 create policy grades_teacher_delete on grades for delete
   using (is_teacher_of(discipline_of_task(task_id)));
 
--- grades: студент — только свою, только если задание открыто,
--- он отмечен присутствующим и оценки ещё нет (вносит один раз;
--- дальше любые изменения — только преподаватель)
+-- grades: студент — только свою, только за сегодняшнюю дату,
+-- только если задание открыто, он отмечен присутствующим и оценки ещё нет
+-- (вносит один раз; дальше любые изменения — только преподаватель)
 create policy grades_student_insert on grades for insert with check (
   is_own_student(student_id)
   and value in ('0', '1', '2', '3', '4', '5')
@@ -347,6 +369,7 @@ create policy grades_student_insert on grades for insert with check (
     where t.id = task_id
       and t.student_editable
       and a.status = 'present'
+      and l.date = current_date
   )
 );
 
