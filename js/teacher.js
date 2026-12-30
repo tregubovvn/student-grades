@@ -514,15 +514,6 @@ async function onAppClick(e) {
       await setAttendance(attSetBtn.dataset.lesson, attSetBtn.dataset.student, attSetBtn.dataset.attSet);
     } catch (err) { showError(err); return; }
     render();
-    return;
-  }
-
-  const gradeBtn = e.target.closest('[data-grade-btn]');
-  if (gradeBtn) {
-    try {
-      await teacherSetGrade(gradeBtn.dataset.task, gradeBtn.dataset.student, gradeBtn.dataset.gradeBtn);
-    } catch (err) { showError(err); return; }
-    render();
   }
 }
 
