@@ -33,11 +33,12 @@ supabase/schema.sql — таблицы, RLS, хелперы, RPC, триггер
 ## Настройка Supabase
 
 1. Создайте проект на [supabase.com](https://supabase.com).
-2. В **SQL Editor** выполните содержимое `supabase/schema.sql` (один раз, в пустом проекте).
-3. В **Authentication → Sign In / Providers**:
+2. В **SQL Editor** выполните содержимое `supabase/schema.sql` (один раз, в пустом проекте). Все таблицы и функции создаются в отдельной схеме **`studentgrades`**.
+3. В **Integrations → Data API → Settings → Exposed schemas** добавьте `studentgrades` и сохраните (иначе PostgREST не увидит таблицы: ошибка `PGRST106`). Схема также прописывается в `js/config.js` (`SUPABASE_SCHEMA = 'studentgrades'`).
+4. В **Authentication → Sign In / Providers**:
    - включите **Anonymous sign-ins** (нужно для входа студентов по коду);
    - для простоты отключите **Confirm email** (Authentication → Providers → Email), иначе после регистрации преподавателю нужно подтверждать email.
-4. В **Project Settings → API** скопируйте:
+5. В **Project Settings → API** скопируйте:
    - **Project URL** → `SUPABASE_URL` в `js/config.js`;
    - **anon public key** → `SUPABASE_ANON_KEY` в `js/config.js`.
 
@@ -70,4 +71,6 @@ python -m http.server 8000
 > 2. `supabase/migrations/2026-12-30_activity_codes_and_today_only.sql` — добавляет 3-значные коды активностям и разрешает студенту ввод только за сегодняшнюю дату;
 > 3. `supabase/migrations/2026-12-30_grade_verification.sql` — добавляет отметку проверки преподавателем оценок, внесённых студентом (`grades.verified_at`);
 > 4. `supabase/migrations/2026-12-30_three_char_student_codes.sql` — делает код входа студента 3-символьным и перегенерирует существующие коды;
-> 5. `supabase/migrations/2026-12-30_active_mode.sql` — режим «Активно»: убирает ограничение «только сегодня» в RLS, студент может вводить оценку по активной активности для любой даты.
+> 5. `supabase/migrations/2026-12-30_active_mode.sql` — режим «Активно»: убирает ограничение «только сегодня» в RLS, студент может вводить оценку по активной активности для любой даты;
+> 6. `supabase/migrations/2026-12-31_move_to_studentgrades_schema.sql` — переносит все таблицы и функции из `public` в схему `studentgrades`, выдаёт права и прописывает схему в Exposed schemas. После неё обязательно обновите клиент (в `js/config.js` уже `SUPABASE_SCHEMA = 'studentgrades'`) и при необходимости добавьте `studentgrades` в **Integrations → Data API → Settings → Exposed schemas** вручную. Если появляется `PGRST106`, выполните:
+>    `alter role authenticator set pgrst.db_schemas = 'public, studentgrades'; notify pgrst, 'reload config';`

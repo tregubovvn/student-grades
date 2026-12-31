@@ -9,6 +9,15 @@
 --      подтверждение email (Confirm email) для простоты MVP
 -- ============================================================
 
+
+-- Все объекты приложения создаются в отдельной схеме studentgrades.
+-- После выполнения: Supabase Dashboard → Integrations → Data API → Settings →
+-- Exposed schemas: добавить studentgrades (и сохранить).
+create schema if not exists studentgrades;
+grant usage on schema studentgrades to anon, authenticated, service_role;
+
+set search_path = studentgrades;
+
 -- ------------------------------------------------------------
 -- 1. Таблицы
 -- ------------------------------------------------------------
@@ -111,7 +120,7 @@ create index grades_student_idx on grades (student_id);
 -- ------------------------------------------------------------
 
 create or replace function is_teacher_of(disc uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = studentgrades as $$
   select exists (
     select 1 from disciplines d
     where d.id = disc and d.teacher_id = auth.uid()
@@ -120,7 +129,7 @@ $$;
 
 -- Текущий пользователь — студент активной (не архивной) дисциплины.
 create or replace function is_student_of(disc uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = studentgrades as $$
   select exists (
     select 1
     from student_sessions ss
@@ -134,7 +143,7 @@ $$;
 
 -- Текущий пользователь вошёл по коду именно этой записи студента.
 create or replace function is_own_student(sid uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = studentgrades as $$
   select exists (
     select 1
     from student_sessions ss
@@ -147,12 +156,12 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 create or replace function discipline_of_lesson(lid uuid) returns uuid
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = studentgrades as $$
   select discipline_id from lessons where id = lid;
 $$;
 
 create or replace function discipline_of_task(tid uuid) returns uuid
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = studentgrades as $$
   select l.discipline_id
   from tasks t
   join lessons l on l.id = t.lesson_id
@@ -171,7 +180,7 @@ returns table (
   discipline_id uuid,
   discipline_title text
 )
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = studentgrades as $$
 declare
   st students;
 begin
@@ -203,7 +212,7 @@ $$;
 
 create or replace function regenerate_student_code(p_student_id uuid)
 returns text
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = studentgrades as $$
 declare
   st students;
   alphabet constant text := '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -237,7 +246,7 @@ $$;
 
 -- Уникальный 3-символьный код входа студента (генерируется при добавлении студента).
 create or replace function students_assign_code() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = studentgrades as $$
 declare
   alphabet constant text := '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
   candidate text;
@@ -262,7 +271,7 @@ for each row execute function students_assign_code();
 
 -- Уникальный 3-значный код активности (генерируется при создании задания).
 create or replace function tasks_assign_code() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = studentgrades as $$
 declare candidate text;
 begin
   if new.code is null or new.code = '' then
@@ -281,7 +290,7 @@ before insert on tasks
 for each row execute function tasks_assign_code();
 
 create or replace function grades_before_write() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = studentgrades as $$
 begin
   new.edited_by := auth.uid();
   new.updated_at := now();
@@ -406,3 +415,18 @@ create policy grades_student_insert on grades for insert with check (
 
 -- UPDATE и DELETE студенту недоступны (политик нет):
 -- оценка вносится один раз, изменять её может только преподаватель.
+
+-- ------------------------------------------------------------
+-- 6. Права на схему studentgrades для ролей Supabase
+-- ------------------------------------------------------------
+
+grant all on all tables in schema studentgrades to anon, authenticated, service_role;
+grant all on all sequences in schema studentgrades to anon, authenticated, service_role;
+grant execute on all functions in schema studentgrades to anon, authenticated, service_role;
+
+alter default privileges in schema studentgrades
+  grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema studentgrades
+  grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema studentgrades
+  grant execute on functions to anon, authenticated, service_role;
