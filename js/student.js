@@ -1,9 +1,9 @@
-import { supabase } from './supabase.js?v=2026123014';
-import { logout } from './auth.js?v=2026123014';
+import { supabase } from './supabase.js?v=2026123015';
+import { logout } from './auth.js?v=2026123015';
 import {
   esc, toast, showError, formatDateRu, gradeClass,
-  openGradePicker,
-} from './ui.js?v=2026123014';
+  openGradePicker, calcStudentStats, renderStudentStats,
+} from './ui.js?v=2026123015';
 
 const LS_STUDENT = 'sg_student_id';
 const k = (...parts) => parts.join(':');
@@ -154,8 +154,16 @@ function renderInfo() {
   const d = state.discipline;
   const s = state.student;
   const url = d.materials_url || '';
+  const stats = calcStudentStats({
+    lessons: state.lessons,
+    tasksByLesson: state.tasksByLesson,
+    isPresent: (lessonId) => state.attendance.get(k(lessonId, s.id)) === 'present',
+    gradeOf: (taskId) => state.grades.get(taskId),
+  });
 
   return `<div class="student-page">
+    <div class="section-title">Статистика</div>
+    ${renderStudentStats(stats)}
     <div class="info-card">
       <div class="info-row">
         <span class="info-label">Дисциплина</span>

@@ -1,10 +1,10 @@
-import { supabase } from './supabase.js?v=2026123014';
-import { requireTeacher, logout } from './auth.js?v=2026123014';
+import { supabase } from './supabase.js?v=2026123015';
+import { requireTeacher, logout } from './auth.js?v=2026123015';
 import {
   esc, toast, showError, openModal, confirmAction,
   formatDateRu, todayISO, copyText, gradeClass,
-  openGradePicker,
-} from './ui.js?v=2026123014';
+  openGradePicker, calcStudentStats, renderStudentStats,
+} from './ui.js?v=2026123015';
 
 const MOBILE_BP = '(max-width: 899px)';
 const LS_DISC = 'sg_teacher_discipline';
@@ -1670,6 +1670,13 @@ function openStudentCard(studentId) {
     }
     modal.setTitle(`${student.full_name} — № ${student.gradebook_no}`);
 
+    const stats = calcStudentStats({
+      lessons,
+      tasksByLesson,
+      isPresent: (lessonId) => attendance.get(k(lessonId, studentId)) === 'present',
+      gradeOf: (taskId) => grades.get(k(taskId, studentId)),
+    });
+
     const blocks = lessons.length ? lessons.map((l) => {
       const tasks = tasksByLesson.get(l.id) || [];
       const att = attendance.get(k(l.id, student.id)) === 'present' ? 'present' : 'absent';
@@ -1708,7 +1715,7 @@ function openStudentCard(studentId) {
     const closeBar = isMobile()
       ? '<div class="card-close-bar"><button type="button" class="btn btn-primary btn-block" data-card-close>Закрыть</button></div>'
       : '';
-    wrap.innerHTML = `<div class="student-card">${isMobile() ? '<div class="m-hint">Нажмите на оценку — выберите из списка.</div>' : ''}${blocks}${closeBar}</div>`;
+    wrap.innerHTML = `<div class="student-card">${isMobile() ? '<div class="m-hint">Нажмите на оценку — выберите из списка.</div>' : ''}<div class="section-title">Статистика</div>${renderStudentStats(stats)}${blocks}${closeBar}</div>`;
   }
 
   wrap.addEventListener('click', async (e) => {

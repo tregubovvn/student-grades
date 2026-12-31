@@ -16,6 +16,66 @@ export function gradeClass(value) {
   return /^[0-5]$/.test(v) ? `g-${v}` : '';
 }
 
+// Статистика студента по дисциплине:
+//  - средняя оценка по всем выставленным оценкам;
+//  - количество пропусков (занятия с датой <= сегодня, где не отмечено присутствие);
+//  - общее количество активностей и процент выполнения (есть оценка / всего активностей).
+// isPresent(lessonId) → boolean; gradeOf(taskId) → { value } или undefined.
+export function calcStudentStats({ lessons, tasksByLesson, isPresent, gradeOf, today = todayISO() }) {
+  let sum = 0;
+  let graded = 0;
+  let totalTasks = 0;
+  let doneTasks = 0;
+  let absences = 0;
+
+  for (const l of lessons) {
+    const tasks = tasksByLesson.get(l.id) || [];
+    for (const t of tasks) {
+      totalTasks += 1;
+      const g = gradeOf(t.id);
+      if (g && g.value !== null && g.value !== undefined && g.value !== '') {
+        doneTasks += 1;
+        const n = Number(g.value);
+        if (!Number.isNaN(n)) { sum += n; graded += 1; }
+      }
+    }
+    if (l.date <= today && !isPresent(l.id)) absences += 1;
+  }
+
+  return {
+    avg: graded ? Math.round((sum / graded) * 100) / 100 : null,
+    absences,
+    totalTasks,
+    doneTasks,
+    percent: totalTasks ? Math.round((doneTasks / totalTasks) * 100) : 0,
+  };
+}
+
+export function renderStudentStats(stats) {
+  const avg = stats.avg === null ? '—' : String(stats.avg).replace('.', ',');
+  return `<div class="stats-grid">
+    <div class="stat-tile">
+      <div class="stat-label">Средняя оценка</div>
+      <div class="stat-value">${avg}</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-label">Пропуски</div>
+      <div class="stat-value">${stats.absences}</div>
+      <div class="stat-sub">по занятиям</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-label">Активностей</div>
+      <div class="stat-value">${stats.totalTasks}</div>
+      <div class="stat-sub">всего</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-label">Выполнено</div>
+      <div class="stat-value">${stats.percent}%</div>
+      <div class="stat-sub">${stats.doneTasks} из ${stats.totalTasks}</div>
+    </div>
+  </div>`;
+}
+
 // Список возможных оценок (0–5; 0 — «не выполнено»).
 // Возвращает выбранное значение '0'..'5' или undefined (отмена).
 const GRADE_OPTIONS = [
